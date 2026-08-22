@@ -60,6 +60,7 @@ async function main() {
   await prisma.adminNotification.deleteMany();
   await prisma.pushCampaign.deleteMany();
   await prisma.video.deleteMany();
+  await prisma.bookChapter.deleteMany();
   await prisma.book.deleteMany();
   await prisma.clinic.deleteMany();
   await prisma.membershipPlan.deleteMany();
@@ -104,6 +105,15 @@ async function main() {
     }),
     prisma.membershipPlan.create({
       data: { name: 'Lifetime', code: 'LIFE', priceCents: 99_000_00, durationMonths: 120 },
+    }),
+    prisma.membershipPlan.create({
+      data: {
+        name: 'Book Bonus 2 Year',
+        code: 'BOOK_BONUS_2Y',
+        priceCents: 0,
+        durationMonths: 24,
+        isActive: false,
+      },
     }),
   ]);
   const plans = [basic, gold, lifetime];
@@ -192,14 +202,23 @@ async function main() {
 
   const books = await Promise.all(
     [
-      ['Bhagavad Gita', 'Vyasa', 800_00, 40],
-      ['Kalki Purana', 'Various', 1200_00, 25],
-      ['Yoga Sutras', 'Patanjali', 600_00, 30],
-      ['Nepal Itihas', 'Baburam Acharya', 450_00, 18],
-      ['Srimad Bhagavatam', 'Vyasa', 1500_00, 12],
-    ].map(([title, author, price, stock]) =>
+      ['Bhagavad Gita', 'Vyasa', 800_00, 40, 'PHYSICAL', 'en', 'Sacred dialogue on duty and devotion.'],
+      ['Kalki Purana', 'Various', 1200_00, 25, 'PHYSICAL', 'en', 'Account of the tenth avatar of Vishnu.'],
+      ['Yoga Sutras', 'Patanjali', 600_00, 30, 'DIGITAL', 'en', 'Foundational text of classical yoga.'],
+      ['Nepal Itihas', 'Baburam Acharya', 450_00, 18, 'PHYSICAL', 'np', 'History of Nepal for general readers.'],
+      ['Srimad Bhagavatam', 'Vyasa', 1500_00, 12, 'PHYSICAL', 'en', 'Stories of Krishna and the devotees.'],
+    ].map(([title, author, price, stock, type, language, description]) =>
       prisma.book.create({
-        data: { title: String(title), author: String(author), priceCents: Number(price), stock: Number(stock) },
+        data: {
+          title: String(title),
+          author: String(author),
+          priceCents: Number(price),
+          stock: Number(stock),
+          type: type as 'PHYSICAL' | 'DIGITAL',
+          language: String(language),
+          description: String(description),
+          shortDetails: 'Includes 2 year membership free on purchase.',
+        },
       }),
     ),
   );

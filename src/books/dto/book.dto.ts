@@ -1,5 +1,35 @@
-import { IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
-import { BookRegion, BookStatus, PaymentMethod } from '@prisma/client';
+import { BookRegion, BookStatus, BookType, PaymentMethod } from '@prisma/client';
+import { Type } from 'class-transformer';
+import { IsArray, IsEnum, IsIn, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+
+export class BookChapterDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsInt()
+  @Min(1)
+  chapterNo: number;
+
+  @IsString()
+  title: string;
+
+  @IsOptional()
+  @IsString()
+  content?: string;
+
+  @IsOptional()
+  @IsString()
+  contentUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  language?: string;
+
+  @IsOptional()
+  @IsInt()
+  sortOrder?: number;
+}
 
 export class UpsertBookDto {
   @IsString()
@@ -22,8 +52,30 @@ export class UpsertBookDto {
   coverUrl?: string;
 
   @IsOptional()
+  @IsEnum(BookType)
+  type?: BookType;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  shortDetails?: string;
+
+  @IsOptional()
+  @IsString()
+  language?: string;
+
+  @IsOptional()
   @IsEnum(BookStatus)
   status?: BookStatus;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BookChapterDto)
+  chapters?: BookChapterDto[];
 }
 
 export class CreateBookOrderDto {

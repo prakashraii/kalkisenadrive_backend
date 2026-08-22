@@ -84,10 +84,34 @@ enum DriverRegStatus {
   REJECTED
 }
 
+enum DriverDocumentKind {
+  PROFILE_PHOTO
+  CITIZENSHIP_FRONT
+  CITIZENSHIP_BACK
+  LICENSE_PHOTO
+  VEHICLE_FRONT
+  VEHICLE_BACK
+  VEHICLE_SIDE
+  VEHICLE_RC
+  DOC_CITIZENSHIP
+  DOC_LICENSE
+  DOC_BLUEBOOK
+  DOC_INSURANCE
+  DOC_PHOTO
+  DOC_ADDRESS
+  DOC_PAN
+  DOC_FITNESS
+}
+
 enum BookStatus {
   AVAILABLE
   OUT_OF_STOCK
   INACTIVE
+}
+
+enum BookType {
+  PHYSICAL
+  DIGITAL
 }
 
 enum BookRegion {
@@ -252,6 +276,8 @@ model BankAccount {
   accountName         String
   accountNumberMasked String
   branch              String?
+  notes               String?
+  qrUrl               String?
   isDefault           Boolean  @default(false)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -339,58 +365,101 @@ model ClinicMember {
 }
 
 model DriverRegistration {
-  id            String          @id @default(cuid())
-  publicId      String          @unique
-  userId        String?
-  user          AppUser?        @relation(fields: [userId], references: [id])
-  name          String
-  phone         String
-  email         String?
-  licenseNumber String
-  vehicleType   String
-  vehicleNumber String
-  city          String?
-  countryCode   String          @default("NP")
-  status        DriverRegStatus @default(PENDING)
-  reviewedAt    DateTime?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id              String           @id @default(cuid())
+  publicId        String           @unique
+  userId          String?
+  user            AppUser?         @relation(fields: [userId], references: [id])
+  name            String
+  phone           String
+  email           String?
+  licenseNumber   String
+  vehicleType     String
+  vehicleNumber   String
+  vehicleModel    String?
+  vehicleColor    String?
+  vehicleYear     String?
+  insuranceNumber String?
+  city            String?
+  countryCode     String           @default("NP")
+  status          DriverRegStatus  @default(PENDING)
+  reviewedAt      DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  documents       DriverDocument[]
 
   @@index([status])
   @@index([phone])
   @@index([createdAt])
 }
 
+model DriverDocument {
+  id                   String              @id @default(cuid())
+  driverRegistrationId String
+  driverRegistration   DriverRegistration  @relation(fields: [driverRegistrationId], references: [id], onDelete: Cascade)
+  kind                 DriverDocumentKind
+  fileUrl              String
+  fileName             String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@unique([driverRegistrationId, kind])
+  @@index([driverRegistrationId])
+}
+
 model Book {
-  id         String          @id @default(cuid())
-  title      String
-  author     String
-  coverUrl   String?
-  priceCents Int
-  stock      Int             @default(0)
-  status     BookStatus      @default(AVAILABLE)
-  deletedAt  DateTime?
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
-  orderItems BookOrderItem[]
+  id           String          @id @default(cuid())
+  title        String
+  author       String
+  coverUrl     String?
+  priceCents   Int
+  stock        Int             @default(0)
+  type         BookType        @default(PHYSICAL)
+  description  String?         @db.Text
+  shortDetails String?         @db.Text
+  language     String          @default("en")
+  status       BookStatus      @default(AVAILABLE)
+  deletedAt    DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  chapters     BookChapter[]
+  orderItems   BookOrderItem[]
 
   @@index([status])
+  @@index([type])
+}
+
+model BookChapter {
+  id         String   @id @default(cuid())
+  bookId     String
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapterNo  Int
+  title      String
+  content    String?  @db.Text
+  contentUrl String?
+  language   String   @default("en")
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([bookId, chapterNo])
+  @@index([bookId])
 }
 
 model BookOrder {
-  id          String          @id @default(cuid())
-  publicId    String          @unique
-  userId      String
-  user        AppUser         @relation(fields: [userId], references: [id])
-  paymentId   String          @unique
-  payment     Payment         @relation(fields: [paymentId], references: [id])
-  region      BookRegion
-  city        String?
-  countryCode String          @default("NP")
-  status      BookOrderStatus @default(PENDING)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  items       BookOrderItem[]
+  id                   String          @id @default(cuid())
+  publicId             String          @unique
+  userId               String
+  user                 AppUser         @relation(fields: [userId], references: [id])
+  paymentId            String          @unique
+  payment              Payment         @relation(fields: [paymentId], references: [id])
+  region               BookRegion
+  city                 String?
+  countryCode          String          @default("NP")
+  status               BookOrderStatus @default(PENDING)
+  membershipGrantedAt  DateTime?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  items                BookOrderItem[]
 
   @@index([status])
   @@index([region])

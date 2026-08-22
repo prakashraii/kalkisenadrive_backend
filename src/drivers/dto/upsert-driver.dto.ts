@@ -27,6 +27,22 @@ export class UpsertDriverDto {
 
   @IsOptional()
   @IsString()
+  vehicleModel?: string;
+
+  @IsOptional()
+  @IsString()
+  vehicleColor?: string;
+
+  @IsOptional()
+  @IsString()
+  vehicleYear?: string;
+
+  @IsOptional()
+  @IsString()
+  insuranceNumber?: string;
+
+  @IsOptional()
+  @IsString()
   city?: string;
 
   @IsOptional()

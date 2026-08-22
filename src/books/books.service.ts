@@ -2,9 +2,12 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { dateRange, padId } from '../common/ids';
+import { grantBookOrderBonus } from '../memberships/book-bonus';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
+import { BookChapterDto, CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
+
+const chapterInclude = { chapters: { orderBy: [{ sortOrder: 'asc' as const }, { chapterNo: 'asc' as const }] } };
 
 @Injectable()
 export class BooksService {
@@ -25,26 +28,61 @@ export class BooksService {
     if (query.status) where.status = query.status as never;
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.book.count({ where }),
-      this.prisma.book.findMany({ where, skip, take: limit, orderBy: { createdAt: 'desc' } }),
+      this.prisma.book.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: chapterInclude,
+      }),
     ]);
-    return { data: rows.map((b, i) => ({ sn: skip + i + 1, ...b })), meta: paginateMeta(total, page, limit) };
+    return {
+      data: rows.map((b, i) => ({ sn: skip + i + 1, membershipBonus: '2 year membership free', ...b })),
+      meta: paginateMeta(total, page, limit),
+    };
   }
 
   async getBook(id: string) {
-    const book = await this.prisma.book.findFirst({ where: { id, deletedAt: null } });
+    const book = await this.prisma.book.findFirst({
+      where: { id, deletedAt: null },
+      include: chapterInclude,
+    });
     if (!book) throw new NotFoundException('Book not found');
-    return book;
+    return { ...book, membershipBonus: '2 year membership free' };
   }
 
   createBook(dto: UpsertBookDto) {
-    const status = dto.stock === 0 ? 'OUT_OF_STOCK' : (dto.status ?? 'AVAILABLE');
-    return this.prisma.book.create({ data: { ...dto, status } });
+    const { chapters, ...rest } = dto;
+    const status = rest.stock === 0 ? 'OUT_OF_STOCK' : (rest.status ?? 'AVAILABLE');
+    return this.prisma.book.create({
+      data: {
+        ...rest,
+        status,
+        chapters: chapters?.length ? { create: this.chapterCreates(chapters) } : undefined,
+      },
+      include: chapterInclude,
+    });
   }
 
   async updateBook(id: string, dto: UpsertBookDto) {
     await this.getBook(id);
-    const status = dto.stock === 0 ? 'OUT_OF_STOCK' : dto.status;
-    return this.prisma.book.update({ where: { id }, data: { ...dto, status } });
+    const { chapters, ...rest } = dto;
+    const status = rest.stock === 0 ? 'OUT_OF_STOCK' : rest.status;
+    return this.prisma.$transaction(async (tx) => {
+      if (chapters) {
+        await tx.bookChapter.deleteMany({ where: { bookId: id } });
+        if (chapters.length) {
+          await tx.bookChapter.createMany({
+            data: this.chapterCreates(chapters).map((c) => ({ ...c, bookId: id })),
+          });
+        }
+      }
+      return tx.book.update({
+        where: { id },
+        data: { ...rest, status },
+        include: chapterInclude,
+      });
+    });
   }
 
   async removeBook(id: string) {
@@ -94,6 +132,7 @@ export class BooksService {
         amountCents: o.payment.amountCents,
         method: o.payment.method,
         paymentStatus: o.payment.status,
+        membershipGrantedAt: o.membershipGrantedAt,
         items: o.items,
         createdAt: o.createdAt,
       })),
@@ -103,7 +142,9 @@ export class BooksService {
 
   async createOrder(dto: CreateBookOrderDto) {
     const book = await this.getBook(dto.bookId);
-    if (book.stock < dto.qty) throw new BadRequestException('Insufficient stock');
+    if (book.type === 'PHYSICAL' && book.stock < dto.qty) {
+      throw new BadRequestException('Insufficient stock');
+    }
     const amountCents = book.priceCents * dto.qty;
     return this.prisma.$transaction(async (tx) => {
       const count = await tx.bookOrder.count();
@@ -133,13 +174,18 @@ export class BooksService {
         },
         include: { items: true, payment: true, user: true },
       });
-      await tx.book.update({
-        where: { id: book.id },
-        data: {
-          stock: { decrement: dto.qty },
-          status: book.stock - dto.qty <= 0 ? 'OUT_OF_STOCK' : book.status,
-        },
-      });
+      if (book.type === 'PHYSICAL') {
+        await tx.book.update({
+          where: { id: book.id },
+          data: {
+            stock: { decrement: dto.qty },
+            status: book.stock - dto.qty <= 0 ? 'OUT_OF_STOCK' : book.status,
+          },
+        });
+      }
+      if (payment.status === 'APPROVED') {
+        await grantBookOrderBonus(tx, order);
+      }
       return order;
     });
   }
@@ -147,6 +193,23 @@ export class BooksService {
   async updateOrder(id: string, dto: UpdateBookOrderDto) {
     const order = await this.prisma.bookOrder.findUnique({ where: { id } });
     if (!order) throw new NotFoundException('Order not found');
-    return this.prisma.bookOrder.update({ where: { id }, data: { status: dto.status } });
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.bookOrder.update({ where: { id }, data: { status: dto.status } });
+      if (dto.status === 'APPROVED') {
+        await grantBookOrderBonus(tx, order);
+      }
+      return updated;
+    });
+  }
+
+  private chapterCreates(chapters: BookChapterDto[]) {
+    return chapters.map((c, i) => ({
+      chapterNo: c.chapterNo,
+      title: c.title,
+      content: c.content,
+      contentUrl: c.contentUrl,
+      language: c.language ?? 'en',
+      sortOrder: c.sortOrder ?? i,
+    }));
   }
 }

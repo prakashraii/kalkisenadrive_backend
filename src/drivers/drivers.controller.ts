@@ -1,5 +1,17 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { AdminAuth } from '../common/decorators/auth.decorators';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { UpsertDriverDto } from './dto/upsert-driver.dto';
@@ -14,6 +26,11 @@ export class DriversController {
   @Get()
   list(@Query() query: PaginationQueryDto) {
     return this.drivers.list(query);
+  }
+
+  @Get('stats')
+  stats() {
+    return this.drivers.stats();
   }
 
   @Get(':id')
@@ -39,5 +56,21 @@ export class DriversController {
   @Patch(':id/reject')
   reject(@Param('id') id: string) {
     return this.drivers.review(id, 'REJECTED');
+  }
+
+  @Post(':id/documents/:kind')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  upload(
+    @Param('id') id: string,
+    @Param('kind') kind: string,
+    @UploadedFile() file: { buffer: Buffer; originalname: string; mimetype: string },
+  ) {
+    return this.drivers.uploadDocument(id, kind, file);
   }
 }

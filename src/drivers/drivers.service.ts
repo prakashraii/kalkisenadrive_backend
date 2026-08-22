@@ -1,13 +1,32 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DriverDocumentKind, Prisma } from '@prisma/client';
+import { mkdir, writeFile } from 'fs/promises';
+import { extname, join } from 'path';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { dateRange, padId } from '../common/ids';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertDriverDto } from './dto/upsert-driver.dto';
 
+const DOCUMENT_KINDS = new Set<string>(Object.values(DriverDocumentKind));
+
+type UploadedFile = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+};
+
 @Injectable()
 export class DriversService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async stats() {
+    const [total, accepted, rejected] = await Promise.all([
+      this.prisma.driverRegistration.count(),
+      this.prisma.driverRegistration.count({ where: { status: 'APPROVED' } }),
+      this.prisma.driverRegistration.count({ where: { status: 'REJECTED' } }),
+    ]);
+    return { total, accepted, rejected };
+  }
 
   async list(query: PaginationQueryDto) {
     const { page, limit, skip } = skipTake(query);
@@ -22,6 +41,7 @@ export class DriversService {
         { phone: { contains: query.search } },
         { publicId: { contains: query.search, mode: 'insensitive' } },
         { vehicleNumber: { contains: query.search, mode: 'insensitive' } },
+        { email: { contains: query.search, mode: 'insensitive' } },
       ];
     }
     const [total, rows] = await this.prisma.$transaction([
@@ -31,13 +51,24 @@ export class DriversService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
+        include: { user: { select: { id: true, memberCode: true } } },
       }),
     ]);
-    return { data: rows.map((r, i) => ({ sn: skip + i + 1, ...r })), meta: paginateMeta(total, page, limit) };
+    return {
+      data: rows.map((r, i) => ({
+        sn: skip + i + 1,
+        ...r,
+        memberCode: r.user?.memberCode ?? null,
+      })),
+      meta: paginateMeta(total, page, limit),
+    };
   }
 
   async get(id: string) {
-    const row = await this.prisma.driverRegistration.findUnique({ where: { id }, include: { user: true } });
+    const row = await this.prisma.driverRegistration.findUnique({
+      where: { id },
+      include: { user: true, documents: true },
+    });
     if (!row) throw new NotFoundException('Driver registration not found');
     return row;
   }
@@ -46,12 +77,17 @@ export class DriversService {
     const count = await this.prisma.driverRegistration.count();
     return this.prisma.driverRegistration.create({
       data: { ...dto, publicId: padId('DR', 1001 + count) },
+      include: { user: true, documents: true },
     });
   }
 
   async update(id: string, dto: UpsertDriverDto) {
     await this.get(id);
-    return this.prisma.driverRegistration.update({ where: { id }, data: dto });
+    return this.prisma.driverRegistration.update({
+      where: { id },
+      data: dto,
+      include: { user: true, documents: true },
+    });
   }
 
   async review(id: string, status: 'APPROVED' | 'REJECTED') {
@@ -59,6 +95,43 @@ export class DriversService {
     return this.prisma.driverRegistration.update({
       where: { id },
       data: { status, reviewedAt: new Date() },
+      include: { user: true, documents: true },
     });
   }
+
+  async uploadDocument(id: string, kind: string, file?: UploadedFile) {
+    if (!file?.buffer?.length) throw new BadRequestException('File is required');
+    if (!DOCUMENT_KINDS.has(kind)) throw new BadRequestException('Invalid document kind');
+    await this.get(id);
+
+    const ext = extname(file.originalname).toLowerCase() || mimeExt(file.mimetype);
+    if (!['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf'].includes(ext)) {
+      throw new BadRequestException('Only images and PDF files are allowed');
+    }
+
+    const dir = join(process.cwd(), 'uploads', 'drivers', id);
+    await mkdir(dir, { recursive: true });
+    const storedName = `${kind}${ext}`;
+    await writeFile(join(dir, storedName), file.buffer);
+    const fileUrl = `/uploads/drivers/${id}/${storedName}`;
+
+    return this.prisma.driverDocument.upsert({
+      where: { driverRegistrationId_kind: { driverRegistrationId: id, kind: kind as DriverDocumentKind } },
+      create: {
+        driverRegistrationId: id,
+        kind: kind as DriverDocumentKind,
+        fileUrl,
+        fileName: file.originalname,
+      },
+      update: { fileUrl, fileName: file.originalname },
+    });
+  }
+}
+
+function mimeExt(mime: string) {
+  if (mime === 'application/pdf') return '.pdf';
+  if (mime === 'image/png') return '.png';
+  if (mime === 'image/webp') return '.webp';
+  if (mime === 'image/gif') return '.gif';
+  return '.jpg';
 }

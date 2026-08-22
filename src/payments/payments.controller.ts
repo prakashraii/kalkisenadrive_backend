@@ -35,6 +35,11 @@ export class PaymentsController {
     return this.payments.listBanks();
   }
 
+  @Get('bank-accounts/:id')
+  bank(@Param('id') id: string) {
+    return this.payments.getBank(id);
+  }
+
   @Post('bank-accounts')
   createBank(@Body() dto: UpsertBankAccountDto) {
     return this.payments.createBank(dto);

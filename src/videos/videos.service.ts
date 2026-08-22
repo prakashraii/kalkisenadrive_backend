@@ -1,8 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { mkdir, writeFile } from 'fs/promises';
+import { extname, join } from 'path';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { UpsertVideoDto } from './dto/video.dto';
+import { UploadVideoDto, UpsertVideoDto } from './dto/video.dto';
+
+type MemoryFile = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+};
+
+const VIDEO_EXTS = ['.mp4', '.webm', '.mov', '.m4v', '.mkv'];
+const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
 
 @Injectable()
 export class VideosService {
@@ -45,4 +56,78 @@ export class VideosService {
     await this.prisma.video.update({ where: { id }, data: { deletedAt: new Date(), published: false } });
     return { success: true };
   }
+
+  async createWithFile(dto: UploadVideoDto, file?: MemoryFile, thumbnail?: MemoryFile) {
+    if (!file?.buffer?.length) throw new BadRequestException('Video file is required');
+    const video = await this.prisma.video.create({
+      data: {
+        title: dto.title,
+        description: dto.description,
+        sourceUrl: 'pending',
+        thumbnailUrl: dto.thumbnailUrl,
+        published: dto.published ?? false,
+        sortOrder: dto.sortOrder ?? 0,
+      },
+    });
+    try {
+      const sourceUrl = await this.saveVideo(video.id, file);
+      const thumbnailUrl = thumbnail ? await this.saveThumbnail(video.id, thumbnail) : dto.thumbnailUrl;
+      return this.prisma.video.update({
+        where: { id: video.id },
+        data: { sourceUrl, thumbnailUrl },
+      });
+    } catch (err) {
+      await this.prisma.video.delete({ where: { id: video.id } }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async updateWithFile(id: string, dto: UploadVideoDto, file?: MemoryFile, thumbnail?: MemoryFile) {
+    await this.get(id);
+    const data: Prisma.VideoUpdateInput = {
+      title: dto.title,
+      description: dto.description,
+      published: dto.published,
+      sortOrder: dto.sortOrder,
+    };
+    if (dto.thumbnailUrl !== undefined) data.thumbnailUrl = dto.thumbnailUrl;
+    if (file?.buffer?.length) data.sourceUrl = await this.saveVideo(id, file);
+    if (thumbnail?.buffer?.length) data.thumbnailUrl = await this.saveThumbnail(id, thumbnail);
+    return this.prisma.video.update({ where: { id }, data });
+  }
+
+  private async saveVideo(id: string, file: MemoryFile) {
+    const ext = fileExt(file, '.mp4');
+    if (!VIDEO_EXTS.includes(ext)) {
+      throw new BadRequestException('Only MP4, WebM, MOV and MKV video files are allowed');
+    }
+    return this.writeUpload(id, `video${ext}`, file.buffer);
+  }
+
+  private async saveThumbnail(id: string, file: MemoryFile) {
+    const ext = fileExt(file, '.jpg');
+    if (!IMAGE_EXTS.includes(ext)) {
+      throw new BadRequestException('Thumbnail must be a JPG, PNG or WebP image');
+    }
+    return this.writeUpload(id, `thumbnail${ext}`, file.buffer);
+  }
+
+  private async writeUpload(id: string, storedName: string, buffer: Buffer) {
+    const dir = join(process.cwd(), 'uploads', 'videos', id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, storedName), buffer);
+    return `/uploads/videos/${id}/${storedName}`;
+  }
+}
+
+function fileExt(file: MemoryFile, fallback: string) {
+  const ext = extname(file.originalname).toLowerCase();
+  if (ext) return ext;
+  if (file.mimetype === 'video/webm') return '.webm';
+  if (file.mimetype === 'video/quicktime') return '.mov';
+  if (file.mimetype === 'video/x-matroska') return '.mkv';
+  if (file.mimetype === 'image/png') return '.png';
+  if (file.mimetype === 'image/webp') return '.webp';
+  if (file.mimetype === 'image/gif') return '.gif';
+  return fallback;
 }

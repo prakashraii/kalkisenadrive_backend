@@ -51,6 +51,14 @@ export class UpsertBankAccountDto {
   branch?: string;
 
   @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsString()
+  qrUrl?: string;
+
+  @IsOptional()
   @IsBoolean()
   isDefault?: boolean;
 }

@@ -1,8 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PaymentMethod, PaymentPurpose, PaymentStatus, Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
 import { paginateMeta } from '../common/dto/pagination.dto';
 import { padId } from '../common/ids';
+import { grantBookOrderBonus } from '../memberships/book-bonus';
+import { PrismaService } from '../prisma/prisma.service';
 import { PaymentQueryDto, UpsertBankAccountDto } from './dto/payment.dto';
 
 export type RecordPaymentInput = {
@@ -59,12 +60,25 @@ export class PaymentsService {
   }
 
   async approve(id: string) {
-    const payment = await this.prisma.payment.findUnique({ where: { id } });
+    const payment = await this.prisma.payment.findUnique({
+      where: { id },
+      include: { bookOrder: true },
+    });
     if (!payment) throw new NotFoundException('Payment not found');
     if (payment.status !== 'PENDING') throw new BadRequestException('Only pending payments can be approved');
-    return this.prisma.payment.update({
-      where: { id },
-      data: { status: 'APPROVED', paidAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payment.update({
+        where: { id },
+        data: { status: 'APPROVED', paidAt: new Date() },
+      });
+      if (payment.purpose === 'BOOK_ORDER' && payment.bookOrder) {
+        await tx.bookOrder.update({
+          where: { id: payment.bookOrder.id },
+          data: { status: 'APPROVED' },
+        });
+        await grantBookOrderBonus(tx, payment.bookOrder);
+      }
+      return updated;
     });
   }
 
@@ -126,6 +140,12 @@ export class PaymentsService {
 
   listBanks() {
     return this.prisma.bankAccount.findMany({ orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }] });
+  }
+
+  async getBank(id: string) {
+    const bank = await this.prisma.bankAccount.findUnique({ where: { id } });
+    if (!bank) throw new NotFoundException('Bank account not found');
+    return bank;
   }
 
   async createBank(dto: UpsertBankAccountDto) {
