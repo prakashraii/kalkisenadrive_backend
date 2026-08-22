@@ -62,3 +62,19 @@ export class UpsertBankAccountDto {
   @IsBoolean()
   isDefault?: boolean;
 }
+
+export class UpsertWalletAccountDto {
+  @IsString()
+  name: string;
+
+  @IsString()
+  details: string;
+
+  @IsOptional()
+  @IsString()
+  qrUrl?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isDefault?: boolean;
+}

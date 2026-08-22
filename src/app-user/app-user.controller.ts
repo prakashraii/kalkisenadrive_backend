@@ -68,6 +68,11 @@ export class AppUserController {
     return this.app.videos();
   }
 
+  @Get('payment-methods')
+  paymentMethods() {
+    return this.app.paymentMethods();
+  }
+
   @Get('wallet')
   wallet(@CurrentUser() user: { sub: string }) {
     return this.app.wallet(user.sub);

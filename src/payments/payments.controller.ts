@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { ApiTags } from '@nestjs/swagger';
 import { AdminAuth } from '../common/decorators/auth.decorators';
 import { PaymentsService } from './payments.service';
-import { PaymentQueryDto, UpsertBankAccountDto } from './dto/payment.dto';
+import { PaymentQueryDto, UpsertBankAccountDto, UpsertWalletAccountDto } from './dto/payment.dto';
 
 @ApiTags('admin-payments')
 @AdminAuth()
@@ -13,6 +13,16 @@ export class PaymentsController {
   @Get('payments')
   list(@Query() query: PaymentQueryDto) {
     return this.payments.list(query);
+  }
+
+  @Get('payments-summary')
+  summary() {
+    return this.payments.summary();
+  }
+
+  @Get('payment-methods')
+  methods() {
+    return this.payments.getPaymentMethods();
   }
 
   @Get('payments/:id')
@@ -53,5 +63,30 @@ export class PaymentsController {
   @Delete('bank-accounts/:id')
   removeBank(@Param('id') id: string) {
     return this.payments.removeBank(id);
+  }
+
+  @Get('wallet-accounts')
+  wallets() {
+    return this.payments.listWallets();
+  }
+
+  @Get('wallet-accounts/:id')
+  wallet(@Param('id') id: string) {
+    return this.payments.getWallet(id);
+  }
+
+  @Post('wallet-accounts')
+  createWallet(@Body() dto: UpsertWalletAccountDto) {
+    return this.payments.createWallet(dto);
+  }
+
+  @Patch('wallet-accounts/:id')
+  updateWallet(@Param('id') id: string, @Body() dto: UpsertWalletAccountDto) {
+    return this.payments.updateWallet(id, dto);
+  }
+
+  @Delete('wallet-accounts/:id')
+  removeWallet(@Param('id') id: string) {
+    return this.payments.removeWallet(id);
   }
 }

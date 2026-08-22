@@ -4,7 +4,7 @@ import { paginateMeta } from '../common/dto/pagination.dto';
 import { padId } from '../common/ids';
 import { grantBookOrderBonus } from '../memberships/book-bonus';
 import { PrismaService } from '../prisma/prisma.service';
-import { PaymentQueryDto, UpsertBankAccountDto } from './dto/payment.dto';
+import { PaymentQueryDto, UpsertBankAccountDto, UpsertWalletAccountDto } from './dto/payment.dto';
 
 export type RecordPaymentInput = {
   userId: string;
@@ -138,6 +138,56 @@ export class PaymentsService {
     });
   }
 
+  async summary() {
+    const [approved, all, bank, wallet] = await this.prisma.$transaction([
+      this.prisma.payment.aggregate({ where: { status: 'APPROVED' }, _sum: { amountCents: true } }),
+      this.prisma.payment.aggregate({ _sum: { amountCents: true } }),
+      this.prisma.payment.aggregate({
+        where: { status: 'APPROVED', method: 'BANK' },
+        _sum: { amountCents: true },
+      }),
+      this.prisma.payment.aggregate({
+        where: { status: 'APPROVED', method: 'WALLET' },
+        _sum: { amountCents: true },
+      }),
+    ]);
+    return {
+      balanceCents: approved._sum.amountCents ?? 0,
+      totalTransactionCents: all._sum.amountCents ?? 0,
+      bankCents: bank._sum.amountCents ?? 0,
+      walletCents: wallet._sum.amountCents ?? 0,
+    };
+  }
+
+  async getPaymentMethods() {
+    const [banks, wallets] = await Promise.all([this.listBanks(), this.listWallets()]);
+    return {
+      data: [
+        {
+          id: 'bank',
+          name: 'Bank Transfer',
+          type: 'bank',
+          enabled: banks.length > 0,
+          accounts: banks,
+        },
+        {
+          id: 'wallet',
+          name: 'Wallet',
+          type: 'wallet',
+          enabled: true,
+          accounts: wallets,
+        },
+        ...wallets.map((w) => ({
+          id: w.id,
+          name: w.name,
+          type: 'gateway' as const,
+          enabled: true,
+          account: w,
+        })),
+      ],
+    };
+  }
+
   listBanks() {
     return this.prisma.bankAccount.findMany({ orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }] });
   }
@@ -166,6 +216,37 @@ export class PaymentsService {
 
   async removeBank(id: string) {
     await this.prisma.bankAccount.delete({ where: { id } });
+    return { success: true };
+  }
+
+  listWallets() {
+    return this.prisma.walletAccount.findMany({ orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }] });
+  }
+
+  async getWallet(id: string) {
+    const wallet = await this.prisma.walletAccount.findUnique({ where: { id } });
+    if (!wallet) throw new NotFoundException('Wallet account not found');
+    return wallet;
+  }
+
+  async createWallet(dto: UpsertWalletAccountDto) {
+    if (dto.isDefault) {
+      await this.prisma.walletAccount.updateMany({ data: { isDefault: false } });
+    }
+    return this.prisma.walletAccount.create({ data: dto });
+  }
+
+  async updateWallet(id: string, dto: UpsertWalletAccountDto) {
+    const existing = await this.prisma.walletAccount.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Wallet account not found');
+    if (dto.isDefault) {
+      await this.prisma.walletAccount.updateMany({ data: { isDefault: false } });
+    }
+    return this.prisma.walletAccount.update({ where: { id }, data: dto });
+  }
+
+  async removeWallet(id: string) {
+    await this.prisma.walletAccount.delete({ where: { id } });
     return { success: true };
   }
 
@@ -211,4 +292,9 @@ export class PaymentsService {
       date: p.paidAt ?? p.createdAt,
     };
   }
+}
+
+function slugWalletMethod(name: string) {
+  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return slug || 'wallet';
 }

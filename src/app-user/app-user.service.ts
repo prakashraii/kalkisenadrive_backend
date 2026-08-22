@@ -118,6 +118,10 @@ export class AppUserService {
     });
   }
 
+  paymentMethods() {
+    return this.payments.getPaymentMethods();
+  }
+
   async wallet(userId: string) {
     const wallet = await this.prisma.wallet.findUnique({
       where: { userId },

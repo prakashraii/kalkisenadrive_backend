@@ -64,6 +64,7 @@ async function main() {
   await prisma.book.deleteMany();
   await prisma.clinic.deleteMany();
   await prisma.membershipPlan.deleteMany();
+  await prisma.walletAccount.deleteMany();
   await prisma.bankAccount.deleteMany();
   await prisma.appUser.deleteMany();
   await prisma.admin.deleteMany();
@@ -323,6 +324,21 @@ async function main() {
         accountName: 'Kalki Sena Drive',
         accountNumberMasked: '****8890',
         branch: 'New Road',
+        isDefault: false,
+      },
+    ],
+  });
+
+  await prisma.walletAccount.createMany({
+    data: [
+      {
+        name: 'eSewa',
+        details: '9806800001',
+        isDefault: true,
+      },
+      {
+        name: 'Khalti',
+        details: '9800000005',
         isDefault: false,
       },
     ],
