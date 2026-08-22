@@ -36,7 +36,7 @@ services:
 
   api:
     build: .
-    image: kalkisenadrive-backend:local
+    image: ${API_IMAGE:-ghcr.io/prakashraii/kalkisenadrive_backend:latest}
     container_name: kalkisena-api
     restart: unless-stopped
     depends_on:
@@ -47,12 +47,14 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-kalkisena}:${POSTGRES_PASSWORD:-kalkisena}@postgres:5432/${POSTGRES_DB:-kalkisena}?schema=public
-      REDIS_URL: redis://redis:6379
-      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:-postgresql://kalkisena:kalkisena@postgres:5432/kalkisena?schema=public}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      PORT: ${PORT:-3000}
       NODE_ENV: production
     ports:
       - "127.0.0.1:${API_HOST_PORT:-3014}:3000"
+    volumes:
+      - ./uploads:/app/uploads
     profiles:
       - api
 

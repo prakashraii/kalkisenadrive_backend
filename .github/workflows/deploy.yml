@@ -1,0 +1,127 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend-production
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      sha_tag: ${{ steps.meta.outputs.sha_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME,,}"
+          SHA_TAG="sha-${GITHUB_SHA::7}"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "tags=${IMAGE}:latest,${IMAGE}:${SHA_TAG}" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=${SHA_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH_BACKEND || '/var/www/kalkisenadrive-backend' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH Host kalki
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          KEY_FILE="$HOME/.ssh/deploy_key"
+          if printf '%s' "$DEPLOY_SSH_KEY" | grep -q "BEGIN .*PRIVATE KEY"; then
+            printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$KEY_FILE"
+          else
+            printf '%s' "$DEPLOY_SSH_KEY" | tr -d '\r\n\t ' | base64 -d > "$KEY_FILE"
+          fi
+          chmod 600 "$KEY_FILE"
+          ssh-keygen -y -f "$KEY_FILE" >/dev/null
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host kalki
+            HostName ${DEPLOY_HOST}
+            User ${DEPLOY_USER}
+            IdentityFile ${KEY_FILE}
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Sync compose + deploy helpers
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_PATH:?DEPLOY_PATH_BACKEND secret is empty}"
+          ssh kalki "mkdir -p '${DEPLOY_PATH}/deploy/nginx' '${DEPLOY_PATH}/prisma/migrations' '${DEPLOY_PATH}/uploads' && \
+            if sudo -n true 2>/dev/null; then \
+              sudo -n chown -R \"\$(whoami):\$(whoami)\" \
+                '${DEPLOY_PATH}/prisma' '${DEPLOY_PATH}/deploy' '${DEPLOY_PATH}/uploads'; \
+            fi"
+          RSYNC='rsync -rlDz --chmod=D755,F644 -e ssh'
+          $RSYNC ./docker-compose.yml "kalki:${DEPLOY_PATH}/"
+          $RSYNC ./deploy/remote-deploy.sh "kalki:${DEPLOY_PATH}/deploy/"
+          $RSYNC ./deploy/nginx/ "kalki:${DEPLOY_PATH}/deploy/nginx/"
+          $RSYNC --delete ./prisma/migrations/ "kalki:${DEPLOY_PATH}/prisma/migrations/"
+          ssh kalki "chmod +x '${DEPLOY_PATH}/deploy/remote-deploy.sh'"
+
+      - name: Ship image to VPS, migrate, restart
+        env:
+          IMAGE: ${{ needs.build-and-push.outputs.image }}
+          SHA_TAG: ${{ needs.build-and-push.outputs.sha_tag }}
+        run: |
+          set -euo pipefail
+          API_IMAGE="${IMAGE}:${SHA_TAG}"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$API_IMAGE"
+          docker save "$API_IMAGE" | gzip -1 | ssh kalki "gunzip | docker load"
+          ssh kalki \
+            "DEPLOY_PATH='${DEPLOY_PATH}' \
+             API_IMAGE='${API_IMAGE}' \
+             SKIP_GHCR_PULL=1 \
+             bash -s" < ./deploy/remote-deploy.sh
