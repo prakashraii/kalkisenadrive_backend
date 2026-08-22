@@ -112,10 +112,13 @@ async function main() {
     ['Kathmandu Clinic', 'Lalitpur Clinic', 'Pokhara Clinic', 'Biratnagar Clinic'].map((name, i) =>
       prisma.clinic.create({
         data: {
+          publicId: pad('ID', i + 1, 3),
           name,
+          email: `clinic${i + 1}@kalki.local`,
           phone: `01-4${400000 + i}`,
           city: ['Kathmandu', 'Lalitpur', 'Pokhara', 'Biratnagar'][i],
           address: `${name} Road`,
+          mapUrl: `https://maps.google.com/?q=${encodeURIComponent(name)}`,
         },
       }),
     ),

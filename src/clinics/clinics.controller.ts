@@ -16,6 +16,11 @@ export class ClinicsController {
     return this.clinics.list(query);
   }
 
+  @Get('stats')
+  stats() {
+    return this.clinics.stats();
+  }
+
   @Get(':id')
   get(@Param('id') id: string) {
     return this.clinics.get(id);

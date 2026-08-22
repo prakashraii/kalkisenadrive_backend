@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
+import { padId } from '../common/ids';
 import { PrismaService } from '../prisma/prisma.service';
 import { EnrollMemberDto, UpsertClinicDto } from './dto/clinic.dto';
 
@@ -14,10 +15,14 @@ export class ClinicsService {
     if (query.search) {
       where.OR = [
         { name: { contains: query.search, mode: 'insensitive' } },
+        { publicId: { contains: query.search, mode: 'insensitive' } },
         { city: { contains: query.search, mode: 'insensitive' } },
+        { email: { contains: query.search, mode: 'insensitive' } },
+        { phone: { contains: query.search } },
       ];
     }
     if (query.status) where.status = query.status as never;
+    if (query.country) where.countryCode = query.country;
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.clinic.count({ where }),
       this.prisma.clinic.findMany({
@@ -38,17 +43,40 @@ export class ClinicsService {
     };
   }
 
+  async stats() {
+    const [totalClinics, totalMembers, donation] = await Promise.all([
+      this.prisma.clinic.count({ where: { deletedAt: null } }),
+      this.prisma.clinicMember.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.payment.aggregate({
+        where: {
+          purpose: 'DONATION',
+          status: 'APPROVED',
+          user: { clinicMemberships: { some: {} } },
+        },
+        _sum: { amountCents: true },
+      }),
+    ]);
+    return {
+      totalClinics,
+      totalMembers,
+      totalDonationCents: donation._sum.amountCents ?? 0,
+    };
+  }
+
   async get(id: string) {
     const clinic = await this.prisma.clinic.findFirst({
       where: { id, deletedAt: null },
-      include: { members: { include: { user: true } } },
+      include: { members: { include: { user: true } }, _count: { select: { members: true } } },
     });
     if (!clinic) throw new NotFoundException('Clinic not found');
-    return clinic;
+    return { ...clinic, memberCount: clinic._count.members };
   }
 
-  create(dto: UpsertClinicDto) {
-    return this.prisma.clinic.create({ data: dto });
+  async create(dto: UpsertClinicDto) {
+    const count = await this.prisma.clinic.count();
+    return this.prisma.clinic.create({
+      data: { ...dto, publicId: padId('ID', 1 + count, 3) },
+    });
   }
 
   async update(id: string, dto: UpsertClinicDto) {

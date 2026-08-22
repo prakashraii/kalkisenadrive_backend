@@ -306,11 +306,14 @@ model Membership {
 
 model Clinic {
   id          String         @id @default(cuid())
+  publicId    String         @unique
   name        String
+  email       String?
   phone       String?
   city        String
   countryCode String         @default("NP")
   address     String?
+  mapUrl      String?
   status      ClinicStatus   @default(ACTIVE)
   deletedAt   DateTime?
   createdAt   DateTime       @default(now())

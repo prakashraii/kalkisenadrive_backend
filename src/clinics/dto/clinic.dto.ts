@@ -7,6 +7,10 @@ export class UpsertClinicDto {
 
   @IsOptional()
   @IsString()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
   phone?: string;
 
   @IsString()
@@ -19,6 +23,10 @@ export class UpsertClinicDto {
   @IsOptional()
   @IsString()
   address?: string;
+
+  @IsOptional()
+  @IsString()
+  mapUrl?: string;
 
   @IsOptional()
   @IsEnum(ClinicStatus)
