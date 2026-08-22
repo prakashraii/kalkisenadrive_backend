@@ -58,7 +58,11 @@ export class UsersService {
   async get(id: string) {
     const user = await this.prisma.appUser.findUnique({
       where: { id },
-      include: { wallet: true, memberships: { include: { plan: true } } },
+      include: {
+        wallet: true,
+        memberships: { include: { plan: true }, orderBy: { createdAt: 'desc' } },
+        driverRegistrations: { orderBy: { createdAt: 'desc' } },
+      },
     });
     if (!user) throw new NotFoundException('User not found');
     return user;

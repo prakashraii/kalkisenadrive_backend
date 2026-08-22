@@ -59,35 +59,24 @@ export class MembershipsService {
       }),
     ]);
     return {
-      data: rows.map((m, i) => {
-        const payment = m.payment
-          ? this.payments.toRow({ ...m.payment, user: m.user }, skip + i + 1)
-          : {
-              sn: skip + i + 1,
-              publicId: m.user.publicId,
-              transId: '—',
-              userName: m.user.name,
-              email: m.user.email,
-              phone: m.user.phone,
-              memberId: m.user.memberCode,
-              countryCode: m.user.countryCode,
-              city: m.user.city,
-              amountCents: m.plan.priceCents,
-              method: 'BANK',
-              status: m.status,
-              date: m.createdAt,
-            };
-        return {
-          ...payment,
-          id: m.id,
-          plan: m.plan.name,
-          planCode: m.plan.code,
-          startedAt: m.startedAt,
-          expiresAt: m.expiresAt,
-          membershipStatus: m.status,
-        };
-      }),
+      data: rows.map((m, i) => this.toRow(m, skip + i + 1)),
       meta: paginateMeta(total, page, limit),
+    };
+  }
+
+  async stats() {
+    const [approved, memberGroups, totalUsers] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: { payment: { status: 'APPROVED' } },
+        include: { payment: { select: { amountCents: true } }, plan: { select: { priceCents: true } } },
+      }),
+      this.prisma.membership.groupBy({ by: ['userId'] }),
+      this.prisma.appUser.count(),
+    ]);
+    return {
+      totalCents: approved.reduce((sum, m) => sum + (m.payment?.amountCents ?? m.plan.priceCents), 0),
+      memberCount: memberGroups.length,
+      totalUsers,
     };
   }
 
@@ -97,7 +86,7 @@ export class MembershipsService {
       include: { user: true, plan: true, payment: true },
     });
     if (!m) throw new NotFoundException('Membership not found');
-    return m;
+    return this.toRow(m, 1);
   }
 
   async create(dto: CreateMembershipDto) {
@@ -125,5 +114,39 @@ export class MembershipsService {
         include: { user: true, plan: true, payment: true },
       });
     });
+  }
+
+  private toRow(
+    m: Prisma.MembershipGetPayload<{ include: { user: true; plan: true; payment: true } }>,
+    sn: number,
+  ) {
+    const payment = m.payment
+      ? this.payments.toRow({ ...m.payment, user: m.user }, sn)
+      : {
+          sn,
+          publicId: m.user.publicId,
+          transId: '—',
+          userId: m.user.id,
+          userName: m.user.name,
+          email: m.user.email,
+          phone: m.user.phone,
+          memberId: m.user.memberCode,
+          countryCode: m.user.countryCode,
+          city: m.user.city,
+          amountCents: m.plan.priceCents,
+          method: 'BANK',
+          status: m.status,
+          date: m.createdAt,
+        };
+    return {
+      ...payment,
+      id: m.id,
+      plan: m.plan.name,
+      planCode: m.plan.code,
+      durationMonths: m.plan.durationMonths,
+      startedAt: m.startedAt,
+      expiresAt: m.expiresAt,
+      membershipStatus: m.status,
+    };
   }
 }

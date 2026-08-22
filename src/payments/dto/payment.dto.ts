@@ -30,6 +30,10 @@ export class PaymentQueryDto {
   @IsOptional()
   @IsEnum(PaymentMethod)
   method?: PaymentMethod;
+
+  @IsOptional()
+  @IsString()
+  userId?: string;
 }
 
 export class UpsertBankAccountDto {

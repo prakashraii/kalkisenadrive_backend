@@ -31,6 +31,11 @@ export class MembershipsController {
     return this.memberships.list(query);
   }
 
+  @Get('memberships/stats')
+  stats() {
+    return this.memberships.stats();
+  }
+
   @Get('memberships/:id')
   get(@Param('id') id: string) {
     return this.memberships.get(id);

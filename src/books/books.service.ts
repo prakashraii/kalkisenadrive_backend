@@ -87,6 +87,7 @@ export class BooksService {
         city: o.city,
         countryCode: o.countryCode,
         status: o.status,
+        userId: o.userId,
         userName: o.user.name,
         memberId: o.user.memberCode,
         transId: o.payment.publicId,

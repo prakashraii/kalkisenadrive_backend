@@ -24,6 +24,7 @@ export class PaymentsService {
     if (query.status) where.status = query.status;
     if (query.purpose) where.purpose = query.purpose;
     if (query.method) where.method = query.method;
+    if (query.userId) where.userId = query.userId;
     if (query.search) {
       where.OR = [
         { publicId: { contains: query.search, mode: 'insensitive' } },

@@ -50,6 +50,24 @@ export class DonationsService {
     };
   }
 
+  async stats(type?: string) {
+    const where: Prisma.DonationWhereInput = {};
+    if (type && type in DonationType) where.type = type as DonationType;
+    const [approved, donorGroups, totalAppUsers] = await Promise.all([
+      this.prisma.donation.findMany({
+        where: { ...where, payment: { status: 'APPROVED' } },
+        include: { payment: { select: { amountCents: true } } },
+      }),
+      this.prisma.donation.groupBy({ by: ['userId'], where }),
+      this.prisma.appUser.count(),
+    ]);
+    return {
+      totalCents: approved.reduce((sum, d) => sum + d.payment.amountCents, 0),
+      donorCount: donorGroups.length,
+      totalUsers: totalAppUsers,
+    };
+  }
+
   async get(id: string) {
     const d = await this.prisma.donation.findUnique({
       where: { id },

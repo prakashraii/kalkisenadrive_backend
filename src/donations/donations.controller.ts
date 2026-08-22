@@ -16,6 +16,11 @@ export class DonationsController {
     return this.donations.list(query);
   }
 
+  @Get('stats')
+  stats(@Query('type') type?: string) {
+    return this.donations.stats(type);
+  }
+
   @Get(':id')
   get(@Param('id') id: string) {
     return this.donations.get(id);
