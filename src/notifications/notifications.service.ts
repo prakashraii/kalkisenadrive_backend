@@ -1,8 +1,18 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, PushAudience } from '@prisma/client';
+import { mkdir, writeFile } from 'fs/promises';
+import { extname, join } from 'path';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertPushDto } from './dto/notification.dto';
+
+type MemoryFile = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+};
+
+const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
 
 @Injectable()
 export class NotificationsService {
@@ -25,8 +35,23 @@ export class NotificationsService {
     return { data: rows.map((c, i) => ({ sn: skip + i + 1, ...c })), meta: paginateMeta(total, page, limit) };
   }
 
-  createCampaign(dto: UpsertPushDto) {
-    return this.prisma.pushCampaign.create({ data: dto });
+  async createCampaign(dto: UpsertPushDto, image?: MemoryFile) {
+    const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : null;
+    const campaign = await this.prisma.pushCampaign.create({
+      data: {
+        title: dto.title,
+        body: dto.body,
+        audience: dto.audience ?? PushAudience.ALL,
+        language: dto.language || 'en',
+        linkType: dto.linkType || 'NONE',
+        linkTarget: dto.linkTarget || null,
+        imageUrl: dto.imageUrl || null,
+        scheduledAt,
+      },
+    });
+    if (!image?.buffer?.length) return campaign;
+    const imageUrl = await this.saveImage(campaign.id, image);
+    return this.prisma.pushCampaign.update({ where: { id: campaign.id }, data: { imageUrl } });
   }
 
   async sendCampaign(id: string) {
@@ -66,5 +91,17 @@ export class NotificationsService {
       where: { readAt: null, OR: [{ adminId: null }, ...(adminId ? [{ adminId }] : [])] },
       data: { readAt: new Date() },
     });
+  }
+
+  private async saveImage(id: string, file: MemoryFile) {
+    const ext = extname(file.originalname).toLowerCase() || (file.mimetype === 'image/png' ? '.png' : '.jpg');
+    if (!IMAGE_EXTS.includes(ext)) {
+      throw new BadRequestException('Image must be a JPG, PNG, WebP or GIF file');
+    }
+    const dir = join(process.cwd(), 'uploads', 'push', id);
+    await mkdir(dir, { recursive: true });
+    const storedName = `image${ext}`;
+    await writeFile(join(dir, storedName), file.buffer);
+    return `/uploads/push/${id}/${storedName}`;
   }
 }

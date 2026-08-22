@@ -1,10 +1,18 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { AdminAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { UpsertPushDto } from './dto/notification.dto';
 import { NotificationsService } from './notifications.service';
+
+type MemoryFile = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+};
 
 @ApiTags('admin-notifications')
 @AdminAuth()
@@ -18,8 +26,15 @@ export class NotificationsController {
   }
 
   @Post('push-campaigns')
-  create(@Body() dto: UpsertPushDto) {
-    return this.notifications.createCampaign(dto);
+  @ApiConsumes('multipart/form-data', 'application/json')
+  @UseInterceptors(
+    FileInterceptor('image', {
+      storage: memoryStorage(),
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  create(@Body() dto: UpsertPushDto, @UploadedFile() image?: MemoryFile) {
+    return this.notifications.createCampaign(dto, image);
   }
 
   @Post('push-campaigns/:id/send')

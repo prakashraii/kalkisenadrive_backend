@@ -493,15 +493,20 @@ model Video {
 }
 
 model PushCampaign {
-  id        String       @id @default(cuid())
-  title     String
-  body      String
-  audience  PushAudience @default(ALL)
-  status    PushStatus   @default(DRAFT)
-  sentAt    DateTime?
-  sentCount Int          @default(0)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  id          String       @id @default(cuid())
+  title       String
+  body        String
+  audience    PushAudience @default(ALL)
+  language    String       @default("en")
+  linkType    String       @default("NONE")
+  linkTarget  String?
+  imageUrl    String?
+  status      PushStatus   @default(DRAFT)
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  sentCount   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 }
 
 model AdminNotification {
