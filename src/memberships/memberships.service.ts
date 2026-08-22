@@ -1,0 +1,129 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
+import { dateRange } from '../common/ids';
+import { PaymentsService } from '../payments/payments.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateMembershipDto, UpsertPlanDto } from './dto/membership.dto';
+
+@Injectable()
+export class MembershipsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: PaymentsService,
+  ) {}
+
+  listPlans() {
+    return this.prisma.membershipPlan.findMany({ orderBy: { priceCents: 'asc' } });
+  }
+
+  createPlan(dto: UpsertPlanDto) {
+    return this.prisma.membershipPlan.create({ data: dto });
+  }
+
+  async updatePlan(id: string, dto: UpsertPlanDto) {
+    await this.getPlan(id);
+    return this.prisma.membershipPlan.update({ where: { id }, data: dto });
+  }
+
+  async getPlan(id: string) {
+    const plan = await this.prisma.membershipPlan.findUnique({ where: { id } });
+    if (!plan) throw new NotFoundException('Plan not found');
+    return plan;
+  }
+
+  async list(query: PaginationQueryDto) {
+    const { page, limit, skip } = skipTake(query);
+    const where: Prisma.MembershipWhereInput = {};
+    if (query.status) where.status = query.status as never;
+    if (query.country) where.user = { countryCode: query.country };
+    const createdAt = dateRange(query.from, query.to);
+    if (createdAt) where.createdAt = createdAt;
+    if (query.search) {
+      where.OR = [
+        { user: { name: { contains: query.search, mode: 'insensitive' } } },
+        { user: { memberCode: { contains: query.search, mode: 'insensitive' } } },
+        { user: { phone: { contains: query.search } } },
+        { payment: { publicId: { contains: query.search, mode: 'insensitive' } } },
+        { plan: { name: { contains: query.search, mode: 'insensitive' } } },
+      ];
+    }
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.membership.count({ where }),
+      this.prisma.membership.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: { user: true, plan: true, payment: true },
+      }),
+    ]);
+    return {
+      data: rows.map((m, i) => {
+        const payment = m.payment
+          ? this.payments.toRow({ ...m.payment, user: m.user }, skip + i + 1)
+          : {
+              sn: skip + i + 1,
+              publicId: m.user.publicId,
+              transId: '—',
+              userName: m.user.name,
+              email: m.user.email,
+              phone: m.user.phone,
+              memberId: m.user.memberCode,
+              countryCode: m.user.countryCode,
+              city: m.user.city,
+              amountCents: m.plan.priceCents,
+              method: 'BANK',
+              status: m.status,
+              date: m.createdAt,
+            };
+        return {
+          ...payment,
+          id: m.id,
+          plan: m.plan.name,
+          planCode: m.plan.code,
+          startedAt: m.startedAt,
+          expiresAt: m.expiresAt,
+          membershipStatus: m.status,
+        };
+      }),
+      meta: paginateMeta(total, page, limit),
+    };
+  }
+
+  async get(id: string) {
+    const m = await this.prisma.membership.findUnique({
+      where: { id },
+      include: { user: true, plan: true, payment: true },
+    });
+    if (!m) throw new NotFoundException('Membership not found');
+    return m;
+  }
+
+  async create(dto: CreateMembershipDto) {
+    const plan = await this.getPlan(dto.planId);
+    if (!plan.isActive) throw new BadRequestException('Plan is inactive');
+    const startedAt = new Date();
+    const expiresAt = new Date(startedAt);
+    expiresAt.setMonth(expiresAt.getMonth() + plan.durationMonths);
+    return this.prisma.$transaction(async (tx) => {
+      const payment = await this.payments.record(tx, {
+        userId: dto.userId,
+        amountCents: plan.priceCents,
+        method: dto.method,
+        purpose: 'MEMBERSHIP',
+      });
+      return tx.membership.create({
+        data: {
+          userId: dto.userId,
+          planId: plan.id,
+          paymentId: payment.id,
+          startedAt,
+          expiresAt,
+          status: payment.status === 'APPROVED' ? 'ACTIVE' : 'ACTIVE',
+        },
+        include: { user: true, plan: true, payment: true },
+      });
+    });
+  }
+}

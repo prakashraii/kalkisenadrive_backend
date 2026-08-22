@@ -1,0 +1,151 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
+import { dateRange, padId } from '../common/ids';
+import { PaymentsService } from '../payments/payments.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
+
+@Injectable()
+export class BooksService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: PaymentsService,
+  ) {}
+
+  async listBooks(query: PaginationQueryDto) {
+    const { page, limit, skip } = skipTake(query);
+    const where: Prisma.BookWhereInput = { deletedAt: null };
+    if (query.search) {
+      where.OR = [
+        { title: { contains: query.search, mode: 'insensitive' } },
+        { author: { contains: query.search, mode: 'insensitive' } },
+      ];
+    }
+    if (query.status) where.status = query.status as never;
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.book.count({ where }),
+      this.prisma.book.findMany({ where, skip, take: limit, orderBy: { createdAt: 'desc' } }),
+    ]);
+    return { data: rows.map((b, i) => ({ sn: skip + i + 1, ...b })), meta: paginateMeta(total, page, limit) };
+  }
+
+  async getBook(id: string) {
+    const book = await this.prisma.book.findFirst({ where: { id, deletedAt: null } });
+    if (!book) throw new NotFoundException('Book not found');
+    return book;
+  }
+
+  createBook(dto: UpsertBookDto) {
+    const status = dto.stock === 0 ? 'OUT_OF_STOCK' : (dto.status ?? 'AVAILABLE');
+    return this.prisma.book.create({ data: { ...dto, status } });
+  }
+
+  async updateBook(id: string, dto: UpsertBookDto) {
+    await this.getBook(id);
+    const status = dto.stock === 0 ? 'OUT_OF_STOCK' : dto.status;
+    return this.prisma.book.update({ where: { id }, data: { ...dto, status } });
+  }
+
+  async removeBook(id: string) {
+    await this.getBook(id);
+    await this.prisma.book.update({ where: { id }, data: { deletedAt: new Date(), status: 'INACTIVE' } });
+    return { success: true };
+  }
+
+  async listOrders(query: PaginationQueryDto & { region?: string }) {
+    const { page, limit, skip } = skipTake(query);
+    const where: Prisma.BookOrderWhereInput = {};
+    if (query.status) where.status = query.status as never;
+    if (query.region) where.region = query.region as never;
+    if (query.country) where.countryCode = query.country;
+    const createdAt = dateRange(query.from, query.to);
+    if (createdAt) where.createdAt = createdAt;
+    if (query.search) {
+      where.OR = [
+        { publicId: { contains: query.search, mode: 'insensitive' } },
+        { user: { name: { contains: query.search, mode: 'insensitive' } } },
+        { items: { some: { titleSnapshot: { contains: query.search, mode: 'insensitive' } } } },
+      ];
+    }
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.bookOrder.count({ where }),
+      this.prisma.bookOrder.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: { user: true, payment: true, items: true },
+      }),
+    ]);
+    return {
+      data: rows.map((o, i) => ({
+        sn: skip + i + 1,
+        id: o.id,
+        publicId: o.publicId,
+        region: o.region,
+        city: o.city,
+        countryCode: o.countryCode,
+        status: o.status,
+        userName: o.user.name,
+        memberId: o.user.memberCode,
+        transId: o.payment.publicId,
+        amountCents: o.payment.amountCents,
+        method: o.payment.method,
+        paymentStatus: o.payment.status,
+        items: o.items,
+        createdAt: o.createdAt,
+      })),
+      meta: paginateMeta(total, page, limit),
+    };
+  }
+
+  async createOrder(dto: CreateBookOrderDto) {
+    const book = await this.getBook(dto.bookId);
+    if (book.stock < dto.qty) throw new BadRequestException('Insufficient stock');
+    const amountCents = book.priceCents * dto.qty;
+    return this.prisma.$transaction(async (tx) => {
+      const count = await tx.bookOrder.count();
+      const payment = await this.payments.record(tx, {
+        userId: dto.userId,
+        amountCents,
+        method: dto.method,
+        purpose: 'BOOK_ORDER',
+      });
+      const order = await tx.bookOrder.create({
+        data: {
+          publicId: padId('BO', 1001 + count),
+          userId: dto.userId,
+          paymentId: payment.id,
+          region: dto.region,
+          city: dto.city,
+          countryCode: dto.countryCode ?? 'NP',
+          status: payment.status === 'APPROVED' ? 'APPROVED' : 'PENDING',
+          items: {
+            create: {
+              bookId: book.id,
+              titleSnapshot: book.title,
+              qty: dto.qty,
+              unitPriceCents: book.priceCents,
+            },
+          },
+        },
+        include: { items: true, payment: true, user: true },
+      });
+      await tx.book.update({
+        where: { id: book.id },
+        data: {
+          stock: { decrement: dto.qty },
+          status: book.stock - dto.qty <= 0 ? 'OUT_OF_STOCK' : book.status,
+        },
+      });
+      return order;
+    });
+  }
+
+  async updateOrder(id: string, dto: UpdateBookOrderDto) {
+    const order = await this.prisma.bookOrder.findUnique({ where: { id } });
+    if (!order) throw new NotFoundException('Order not found');
+    return this.prisma.bookOrder.update({ where: { id }, data: { status: dto.status } });
+  }
+}

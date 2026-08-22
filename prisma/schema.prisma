@@ -1,0 +1,446 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum SubjectType {
+  ADMIN
+  USER
+}
+
+enum OtpPurpose {
+  LOGIN
+  DRIVER_APPLY
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum PaymentMethod {
+  BANK
+  WALLET
+}
+
+enum PaymentPurpose {
+  DONATION
+  MEMBERSHIP
+  BOOK_ORDER
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum WalletTxnType {
+  CREDIT
+  DEBIT
+}
+
+enum DonationType {
+  DOCTOR
+  DOWRY
+  GENERAL
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum ClinicStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum DriverRegStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BookStatus {
+  AVAILABLE
+  OUT_OF_STOCK
+  INACTIVE
+}
+
+enum BookRegion {
+  INSIDE_VALLEY
+  OUTSIDE_VALLEY
+}
+
+enum BookOrderStatus {
+  PENDING
+  APPROVED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PushAudience {
+  ALL
+  MEMBERS
+  DRIVERS
+}
+
+enum PushStatus {
+  DRAFT
+  SENT
+}
+
+model Admin {
+  id             String              @id @default(cuid())
+  name           String
+  email          String              @unique
+  passwordHash   String
+  role           AdminRole           @default(ADMIN)
+  avatarUrl      String?
+  status         AccountStatus       @default(ACTIVE)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  notifications  AdminNotification[]
+}
+
+model AppUser {
+  id                  String                @id @default(cuid())
+  publicId            String                @unique
+  memberCode          String                @unique
+  name                String
+  email               String?
+  phone               String                @unique
+  avatarUrl           String?
+  countryCode         String                @default("NP")
+  city                String?
+  status              AccountStatus         @default(ACTIVE)
+  lastLoginAt         DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  memberships         Membership[]
+  donations           Donation[]
+  bookOrders          BookOrder[]
+  clinicMemberships   ClinicMember[]
+  driverRegistrations DriverRegistration[]
+  payments            Payment[]
+  deviceTokens        DeviceToken[]
+  wallet              Wallet?
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([phone])
+  @@index([countryCode])
+}
+
+model OtpChallenge {
+  id         String     @id @default(cuid())
+  phone      String
+  purpose    OtpPurpose
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int        @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([phone, purpose])
+}
+
+model RefreshToken {
+  id          String      @id @default(cuid())
+  hashedToken String      @unique
+  subjectType SubjectType
+  subjectId   String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([subjectType, subjectId])
+}
+
+model DeviceToken {
+  id        String         @id @default(cuid())
+  userId    String
+  user      AppUser        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform  DevicePlatform
+  fcmToken  String         @unique
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([userId])
+}
+
+model Payment {
+  id          String              @id @default(cuid())
+  publicId    String              @unique
+  userId      String
+  user        AppUser             @relation(fields: [userId], references: [id])
+  amountCents Int
+  currency    String              @default("NPR")
+  method      PaymentMethod
+  purpose     PaymentPurpose
+  status      PaymentStatus       @default(PENDING)
+  providerRef String?
+  paidAt      DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  donation    Donation?
+  membership  Membership?
+  bookOrder   BookOrder?
+  walletTxns  WalletTransaction[]
+
+  @@index([status])
+  @@index([purpose])
+  @@index([createdAt])
+  @@index([userId])
+}
+
+model Wallet {
+  id           String              @id @default(cuid())
+  userId       String              @unique
+  user         AppUser             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balanceCents Int                 @default(0)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  transactions WalletTransaction[]
+}
+
+model WalletTransaction {
+  id             String        @id @default(cuid())
+  walletId       String
+  wallet         Wallet        @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  type           WalletTxnType
+  amountCents    Int
+  paymentId      String?
+  payment        Payment?      @relation(fields: [paymentId], references: [id])
+  idempotencyKey String        @unique
+  note           String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([walletId])
+}
+
+model BankAccount {
+  id                  String   @id @default(cuid())
+  bankName            String
+  accountName         String
+  accountNumberMasked String
+  branch              String?
+  isDefault           Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model Donation {
+  id        String       @id @default(cuid())
+  userId    String
+  user      AppUser      @relation(fields: [userId], references: [id])
+  type      DonationType
+  paymentId String       @unique
+  payment   Payment      @relation(fields: [paymentId], references: [id])
+  note      String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([type])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model MembershipPlan {
+  id             String       @id @default(cuid())
+  name           String
+  code           String       @unique
+  priceCents     Int
+  durationMonths Int
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  memberships    Membership[]
+}
+
+model Membership {
+  id        String           @id @default(cuid())
+  userId    String
+  user      AppUser          @relation(fields: [userId], references: [id])
+  planId    String
+  plan      MembershipPlan   @relation(fields: [planId], references: [id])
+  paymentId String?          @unique
+  payment   Payment?         @relation(fields: [paymentId], references: [id])
+  startedAt DateTime
+  expiresAt DateTime
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([status])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Clinic {
+  id          String         @id @default(cuid())
+  name        String
+  phone       String?
+  city        String
+  countryCode String         @default("NP")
+  address     String?
+  status      ClinicStatus   @default(ACTIVE)
+  deletedAt   DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  members     ClinicMember[]
+
+  @@index([status])
+}
+
+model ClinicMember {
+  id         String           @id @default(cuid())
+  userId     String
+  user       AppUser          @relation(fields: [userId], references: [id])
+  clinicId   String
+  clinic     Clinic           @relation(fields: [clinicId], references: [id])
+  enrolledAt DateTime         @default(now())
+  status     EnrollmentStatus @default(ACTIVE)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([userId, clinicId])
+  @@index([clinicId])
+}
+
+model DriverRegistration {
+  id            String          @id @default(cuid())
+  publicId      String          @unique
+  userId        String?
+  user          AppUser?        @relation(fields: [userId], references: [id])
+  name          String
+  phone         String
+  email         String?
+  licenseNumber String
+  vehicleType   String
+  vehicleNumber String
+  city          String?
+  countryCode   String          @default("NP")
+  status        DriverRegStatus @default(PENDING)
+  reviewedAt    DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([status])
+  @@index([phone])
+  @@index([createdAt])
+}
+
+model Book {
+  id         String          @id @default(cuid())
+  title      String
+  author     String
+  coverUrl   String?
+  priceCents Int
+  stock      Int             @default(0)
+  status     BookStatus      @default(AVAILABLE)
+  deletedAt  DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  orderItems BookOrderItem[]
+
+  @@index([status])
+}
+
+model BookOrder {
+  id          String          @id @default(cuid())
+  publicId    String          @unique
+  userId      String
+  user        AppUser         @relation(fields: [userId], references: [id])
+  paymentId   String          @unique
+  payment     Payment         @relation(fields: [paymentId], references: [id])
+  region      BookRegion
+  city        String?
+  countryCode String          @default("NP")
+  status      BookOrderStatus @default(PENDING)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  items       BookOrderItem[]
+
+  @@index([status])
+  @@index([region])
+  @@index([createdAt])
+}
+
+model BookOrderItem {
+  id             String    @id @default(cuid())
+  orderId        String
+  order          BookOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  bookId         String
+  book           Book      @relation(fields: [bookId], references: [id])
+  titleSnapshot  String
+  qty            Int
+  unitPriceCents Int
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model Video {
+  id           String    @id @default(cuid())
+  title        String
+  description  String?
+  sourceUrl    String
+  thumbnailUrl String?
+  published    Boolean   @default(false)
+  sortOrder    Int       @default(0)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model PushCampaign {
+  id        String       @id @default(cuid())
+  title     String
+  body      String
+  audience  PushAudience @default(ALL)
+  status    PushStatus   @default(DRAFT)
+  sentAt    DateTime?
+  sentCount Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+}
+
+model AdminNotification {
+  id        String    @id @default(cuid())
+  adminId   String?
+  admin     Admin?    @relation(fields: [adminId], references: [id])
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([adminId, readAt])
+}

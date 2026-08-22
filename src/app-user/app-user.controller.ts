@@ -1,0 +1,80 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { UserAuth } from '../common/decorators/auth.decorators';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { PaginationQueryDto } from '../common/dto/pagination.dto';
+import { AppUserService } from './app-user.service';
+import {
+  AppBookOrderDto,
+  AppDonateDto,
+  AppDriverApplyDto,
+  AppMembershipDto,
+  WalletTopupDto,
+} from './dto/app-user.dto';
+
+@ApiTags('app')
+@UserAuth()
+@Controller('app')
+export class AppUserController {
+  constructor(private readonly app: AppUserService) {}
+
+  @Post('donate')
+  donate(@CurrentUser() user: { sub: string }, @Body() dto: AppDonateDto) {
+    return this.app.donate(user.sub, dto);
+  }
+
+  @Get('membership-plans')
+  plans() {
+    return this.app.plans();
+  }
+
+  @Get('memberships')
+  mine(@CurrentUser() user: { sub: string }) {
+    return this.app.myMemberships(user.sub);
+  }
+
+  @Post('memberships')
+  join(@CurrentUser() user: { sub: string }, @Body() dto: AppMembershipDto) {
+    return this.app.joinMembership(user.sub, dto);
+  }
+
+  @Get('books')
+  books(@Query() query: PaginationQueryDto) {
+    return this.app.listBooks(query);
+  }
+
+  @Post('book-orders')
+  orderBook(@CurrentUser() user: { sub: string }, @Body() dto: AppBookOrderDto) {
+    return this.app.orderBook(user.sub, dto);
+  }
+
+  @Get('clinics')
+  clinics() {
+    return this.app.clinics();
+  }
+
+  @Post('clinics/:id/enroll')
+  enroll(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
+    return this.app.enrollClinic(user.sub, id);
+  }
+
+  @Post('driver-registrations')
+  apply(@CurrentUser() user: { sub: string }, @Body() dto: AppDriverApplyDto) {
+    return this.app.applyDriver(user.sub, dto);
+  }
+
+  @Get('videos')
+  videos() {
+    return this.app.videos();
+  }
+
+  @Get('wallet')
+  wallet(@CurrentUser() user: { sub: string }) {
+    return this.app.wallet(user.sub);
+  }
+
+  @Post('wallet/topup')
+  topup(@CurrentUser() user: { sub: string }, @Body() dto: WalletTopupDto) {
+    return this.app.topup(user.sub, dto);
+  }
+}
