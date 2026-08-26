@@ -159,7 +159,7 @@ model AppUser {
   memberCode          String                @unique
   name                String
   email               String?               @unique
-  phone               String                @unique
+  phone               String?               @unique
   passwordHash        String?
   avatarUrl           String?
   countryCode         String                @default("NP")

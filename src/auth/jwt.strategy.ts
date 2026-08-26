@@ -33,6 +33,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
     const user = await this.prisma.appUser.findUnique({ where: { id: payload.sub } });
     if (!user || user.status !== 'ACTIVE') throw new UnauthorizedException();
-    return { sub: user.id, typ: 'USER' as const, phone: user.phone, name: user.name };
+    return { sub: user.id, typ: 'USER' as const, phone: user.phone ?? undefined, name: user.name };
   }
 }

@@ -112,11 +112,16 @@ export class AuthService {
   async issueTokens(
     typ: 'ADMIN' | 'USER',
     subjectId: string,
-    emailOrPhone: string,
+    emailOrPhone?: string | null,
     res?: Response,
   ) {
     const accessToken = await this.jwt.signAsync(
-      { sub: subjectId, typ, email: typ === 'ADMIN' ? emailOrPhone : undefined, phone: typ === 'USER' ? emailOrPhone : undefined },
+      {
+        sub: subjectId,
+        typ,
+        email: typ === 'ADMIN' ? emailOrPhone : undefined,
+        phone: typ === 'USER' ? emailOrPhone ?? undefined : undefined,
+      },
       {
         secret: this.config.get('JWT_ACCESS_SECRET', 'change-me'),
         expiresIn: this.config.get('JWT_ACCESS_EXPIRES', '15m'),

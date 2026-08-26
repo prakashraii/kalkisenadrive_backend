@@ -266,7 +266,7 @@ export class PaymentsService {
         memberCode: string;
         name: string;
         email: string | null;
-        phone: string;
+        phone: string | null;
         countryCode: string;
         city: string | null;
       };

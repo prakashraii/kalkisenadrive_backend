@@ -48,9 +48,6 @@ export class AppAuthService {
     const existingEmail = await this.prisma.appUser.findUnique({ where: { email } });
     if (existingEmail) throw new ConflictException('Email is already registered');
 
-    const existingPhone = await this.prisma.appUser.findUnique({ where: { phone: dto.phone } });
-    if (existingPhone) throw new ConflictException('Phone number is already registered');
-
     const count = await this.prisma.appUser.count();
     const user = await this.prisma.appUser.create({
       data: {
@@ -58,7 +55,6 @@ export class AppAuthService {
         memberCode: padId('K', 1000 + count),
         name: dto.name.trim(),
         email,
-        phone: dto.phone,
         passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
         wallet: { create: { balanceCents: 0 } },
       },
@@ -391,7 +387,7 @@ export class AppAuthService {
     memberCode: string;
     name: string;
     email: string | null;
-    phone: string;
+    phone: string | null;
     city: string | null;
     countryCode: string;
     status: string;

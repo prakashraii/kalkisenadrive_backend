@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import { BooksService } from '../books/books.service';
@@ -94,6 +94,7 @@ export class AppUserService {
   async applyDriver(userId: string, dto: AppDriverApplyDto) {
     const user = await this.prisma.appUser.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
+    if (!user.phone) throw new BadRequestException('Phone number is required to apply as a driver');
     const count = await this.prisma.driverRegistration.count();
     return this.prisma.driverRegistration.create({
       data: {

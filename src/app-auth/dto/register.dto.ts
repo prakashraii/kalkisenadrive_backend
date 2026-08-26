@@ -19,11 +19,6 @@ export class RegisterDto {
   @IsEmail()
   email: string;
 
-  @ApiProperty({ example: '9840000000' })
-  @IsString()
-  @Matches(/^[0-9]{10}$/, { message: 'phone must be a 10-digit number' })
-  phone: string;
-
   @ApiProperty({ example: 'SecurePass123!' })
   @IsString()
   @MinLength(8)
