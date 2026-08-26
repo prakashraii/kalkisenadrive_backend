@@ -1,10 +1,33 @@
-import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { OtpPurpose } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomBytes, randomInt } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
+import { MailService } from '../mail/mail.service';
 import { DeviceTokenDto, RequestOtpDto, VerifyOtpDto } from './dto/otp.dto';
+import { RegisterDto } from './dto/register.dto';
+import { AppLoginDto } from './dto/login.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResendOtpDto } from './dto/resend-otp.dto';
+import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { padId } from '../common/ids';
 import { hashToken } from '../common/crypto';
+
+const OTP_TTL_SECONDS = 600;
+const RESET_TOKEN_TTL_MINUTES = 15;
+const MAX_OTP_ATTEMPTS = 5;
+const BCRYPT_ROUNDS = 10;
+
+type MailOtpPurpose = typeof OtpPurpose.EMAIL_VERIFY | typeof OtpPurpose.PASSWORD_RESET;
 
 @Injectable()
 export class AppAuthService {
@@ -13,11 +36,181 @@ export class AppAuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
+    private readonly mail: MailService,
   ) {}
+
+  async register(dto: RegisterDto) {
+    if (dto.password !== dto.confirmPassword) {
+      throw new BadRequestException('Passwords do not match');
+    }
+
+    const email = dto.email.toLowerCase();
+    const existingEmail = await this.prisma.appUser.findUnique({ where: { email } });
+    if (existingEmail) throw new ConflictException('Email is already registered');
+
+    const existingPhone = await this.prisma.appUser.findUnique({ where: { phone: dto.phone } });
+    if (existingPhone) throw new ConflictException('Phone number is already registered');
+
+    const count = await this.prisma.appUser.count();
+    const user = await this.prisma.appUser.create({
+      data: {
+        publicId: String(10001 + count),
+        memberCode: padId('K', 1000 + count),
+        name: dto.name.trim(),
+        email,
+        phone: dto.phone,
+        passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
+        wallet: { create: { balanceCents: 0 } },
+      },
+    });
+
+    await this.issueAndSendOtp(user, OtpPurpose.EMAIL_VERIFY);
+    const tokens = await this.auth.issueTokens('USER', user.id, user.phone);
+    return {
+      user: this.publicUser(user),
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      verificationRequired: true,
+      ...this.devOtpHint(),
+    };
+  }
+
+  async login(dto: AppLoginDto) {
+    const user = await this.prisma.appUser.findUnique({
+      where: { email: dto.email.toLowerCase() },
+    });
+    if (!user?.passwordHash || !(await bcrypt.compare(dto.password, user.passwordHash))) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    if (user.status !== 'ACTIVE') throw new UnauthorizedException('Account disabled');
+
+    await this.prisma.appUser.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+    const tokens = await this.auth.issueTokens('USER', user.id, user.phone);
+    return {
+      user: this.publicUser(user),
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
+  }
+
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const user = await this.prisma.appUser.findUnique({
+      where: { email: dto.email.toLowerCase() },
+    });
+    if (user) {
+      await this.issueAndSendOtp(user, OtpPurpose.PASSWORD_RESET);
+    }
+    return {
+      message: 'OTP sent to your email',
+      expiresIn: OTP_TTL_SECONDS,
+      ...this.devOtpHint(),
+    };
+  }
+
+  async resendOtp(dto: ResendOtpDto) {
+    const user = await this.prisma.appUser.findUnique({
+      where: { email: dto.email.toLowerCase() },
+    });
+    if (user) {
+      await this.issueAndSendOtp(user, dto.purpose);
+    }
+    return {
+      message: 'OTP sent to your email',
+      expiresIn: OTP_TTL_SECONDS,
+      ...this.devOtpHint(),
+    };
+  }
+
+  async verifyEmailOtp(dto: VerifyEmailOtpDto) {
+    const email = dto.email.toLowerCase();
+    const challenge = await this.prisma.otpChallenge.findFirst({
+      where: { email, purpose: dto.purpose, consumedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!challenge) throw new BadRequestException('Invalid or expired OTP');
+    if (challenge.expiresAt < new Date()) throw new BadRequestException('OTP has expired');
+    if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
+      throw new BadRequestException('Maximum OTP attempts exceeded');
+    }
+
+    const valid =
+      (this.isDevMailOff() && dto.code === '123456') ||
+      (await bcrypt.compare(dto.code, challenge.codeHash));
+    if (!valid) {
+      await this.prisma.otpChallenge.update({
+        where: { id: challenge.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new BadRequestException('Invalid or expired OTP');
+    }
+
+    await this.prisma.otpChallenge.update({
+      where: { id: challenge.id },
+      data: { consumedAt: new Date() },
+    });
+
+    const user = await this.prisma.appUser.findUnique({ where: { email } });
+    if (!user) throw new BadRequestException('Invalid or expired OTP');
+
+    if (dto.purpose === OtpPurpose.EMAIL_VERIFY) {
+      const verified = await this.prisma.appUser.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: new Date(), lastLoginAt: new Date() },
+      });
+      const tokens = await this.auth.issueTokens('USER', verified.id, verified.phone);
+      return {
+        message: 'Email verified successfully',
+        user: this.publicUser(verified),
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      };
+    }
+
+    const resetToken = `rst_${randomBytes(32).toString('base64url')}`;
+    await this.prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: hashToken(resetToken),
+        expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000),
+      },
+    });
+    return { resetToken };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const stored = await this.prisma.passwordResetToken.findFirst({
+      where: {
+        tokenHash: hashToken(dto.resetToken),
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (!stored) throw new BadRequestException('Invalid or expired reset token');
+
+    await this.prisma.$transaction([
+      this.prisma.appUser.update({
+        where: { id: stored.userId },
+        data: { passwordHash: await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS) },
+      }),
+      this.prisma.passwordResetToken.update({
+        where: { id: stored.id },
+        data: { usedAt: new Date() },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { subjectType: 'USER', subjectId: stored.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    return { message: 'Password updated successfully' };
+  }
 
   async requestOtp(dto: RequestOtpDto) {
     const purpose = dto.purpose ?? 'LOGIN';
-    const code = process.env.NODE_ENV === 'production' ? String(Math.floor(100000 + Math.random() * 900000)) : '123456';
+    const code = this.generateOtp();
     const codeHash = await bcrypt.hash(code, 8);
     await this.prisma.otpChallenge.updateMany({
       where: { phone: dto.phone, purpose, consumedAt: null },
@@ -28,7 +221,7 @@ export class AppAuthService {
         phone: dto.phone,
         purpose,
         codeHash,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        expiresAt: new Date(Date.now() + OTP_TTL_SECONDS * 1000),
       },
     });
     this.logger.log(`OTP for ${dto.phone} (${purpose}): ${code}`);
@@ -44,7 +237,7 @@ export class AppAuthService {
     if (!challenge || challenge.expiresAt < new Date()) {
       throw new UnauthorizedException('OTP expired or not found');
     }
-    if (challenge.attempts >= 5) throw new UnauthorizedException('Too many attempts');
+    if (challenge.attempts >= MAX_OTP_ATTEMPTS) throw new UnauthorizedException('Too many attempts');
     const ok =
       (process.env.NODE_ENV !== 'production' && dto.code === '123456') ||
       (await bcrypt.compare(dto.code, challenge.codeHash));
@@ -118,16 +311,78 @@ export class AppAuthService {
     if (!data.name && !data.email && !data.city && !data.countryCode) {
       throw new BadRequestException('Nothing to update');
     }
+    const current = await this.prisma.appUser.findUnique({ where: { id: userId } });
+    if (!current) throw new UnauthorizedException();
+
+    const email = data.email?.toLowerCase();
+    if (email && email !== current.email) {
+      const taken = await this.prisma.appUser.findUnique({ where: { email } });
+      if (taken) throw new ConflictException('Email is already in use');
+    }
+
     const user = await this.prisma.appUser.update({
       where: { id: userId },
       data: {
         name: data.name,
-        email: data.email,
         city: data.city,
         countryCode: data.countryCode,
+        ...(email && email !== current.email
+          ? { email, emailVerifiedAt: null }
+          : email
+            ? { email }
+            : {}),
       },
     });
+
+    if (email && email !== current.email) {
+      await this.issueAndSendOtp(user, OtpPurpose.EMAIL_VERIFY);
+    }
+
     return this.publicUser(user);
+  }
+
+  private async issueAndSendOtp(
+    user: { id: string; email: string | null },
+    purpose: MailOtpPurpose,
+  ) {
+    if (!user.email) throw new BadRequestException('User has no email');
+
+    const code = this.generateOtp();
+    const codeHash = await bcrypt.hash(code, BCRYPT_ROUNDS);
+    const email = user.email.toLowerCase();
+
+    await this.prisma.otpChallenge.updateMany({
+      where: { email, purpose, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    await this.prisma.otpChallenge.create({
+      data: {
+        email,
+        purpose,
+        codeHash,
+        expiresAt: new Date(Date.now() + OTP_TTL_SECONDS * 1000),
+      },
+    });
+
+    try {
+      await this.mail.sendOtp(email, code, purpose, OTP_TTL_SECONDS);
+    } catch (err) {
+      this.logger.error(`Failed to send ${purpose} OTP to ${email}`, err);
+      throw new ServiceUnavailableException('Failed to send verification email');
+    }
+  }
+
+  private generateOtp(): string {
+    if (this.isDevMailOff()) return '123456';
+    return String(randomInt(100000, 1000000));
+  }
+
+  private isDevMailOff() {
+    return process.env.NODE_ENV !== 'production' && process.env.MAIL_ENABLED?.trim() !== 'true';
+  }
+
+  private devOtpHint() {
+    return this.isDevMailOff() ? { devCode: '123456' } : {};
   }
 
   private publicUser(user: {
@@ -140,6 +395,7 @@ export class AppAuthService {
     city: string | null;
     countryCode: string;
     status: string;
+    emailVerifiedAt?: Date | null;
     avatarUrl?: string | null;
     wallet?: { balanceCents: number } | null;
   }) {
@@ -153,6 +409,7 @@ export class AppAuthService {
       city: user.city,
       countryCode: user.countryCode,
       status: user.status,
+      emailVerified: user.emailVerifiedAt != null,
       avatarUrl: user.avatarUrl,
       walletBalanceCents: user.wallet?.balanceCents ?? null,
     };

@@ -26,6 +26,8 @@ enum SubjectType {
 enum OtpPurpose {
   LOGIN
   DRIVER_APPLY
+  EMAIL_VERIFY
+  PASSWORD_RESET
 }
 
 enum DevicePlatform {
@@ -156,12 +158,14 @@ model AppUser {
   publicId            String                @unique
   memberCode          String                @unique
   name                String
-  email               String?
+  email               String?               @unique
   phone               String                @unique
+  passwordHash        String?
   avatarUrl           String?
   countryCode         String                @default("NP")
   city                String?
   status              AccountStatus         @default(ACTIVE)
+  emailVerifiedAt     DateTime?
   lastLoginAt         DateTime?
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
@@ -173,6 +177,7 @@ model AppUser {
   payments            Payment[]
   deviceTokens        DeviceToken[]
   wallet              Wallet?
+  passwordResetTokens PasswordResetToken[]
 
   @@index([status])
   @@index([createdAt])
@@ -182,7 +187,8 @@ model AppUser {
 
 model OtpChallenge {
   id         String     @id @default(cuid())
-  phone      String
+  phone      String?
+  email      String?
   purpose    OtpPurpose
   codeHash   String
   expiresAt  DateTime
@@ -192,6 +198,21 @@ model OtpChallenge {
   updatedAt  DateTime   @updatedAt
 
   @@index([phone, purpose])
+  @@index([email, purpose])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      AppUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([tokenHash])
 }
 
 model RefreshToken {

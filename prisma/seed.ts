@@ -56,6 +56,7 @@ async function main() {
   await prisma.payment.deleteMany();
   await prisma.wallet.deleteMany();
   await prisma.otpChallenge.deleteMany();
+  await prisma.passwordResetToken.deleteMany();
   await prisma.refreshToken.deleteMany();
   await prisma.adminNotification.deleteMany();
   await prisma.pushCampaign.deleteMany();
@@ -70,6 +71,7 @@ async function main() {
   await prisma.admin.deleteMany();
 
   const passwordHash = await bcrypt.hash('KalkiAdmin@123', 10);
+  const userPasswordHash = await bcrypt.hash('KalkiUser@123', 10);
   const admin = await prisma.admin.create({
     data: {
       name: 'Jacob Jones',
@@ -89,6 +91,8 @@ async function main() {
         name: NAMES[i],
         email: `${NAMES[i].toLowerCase().replace(/\s+/g, '.')}@mail.com`,
         phone: `984${String(1000000 + i).slice(-7)}`,
+        passwordHash: userPasswordHash,
+        emailVerifiedAt: new Date(),
         countryCode: loc.country,
         city: loc.city,
         wallet: { create: { balanceCents: 50_000_00 } },

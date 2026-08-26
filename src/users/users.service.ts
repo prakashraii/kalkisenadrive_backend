@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AccountStatus, Prisma } from '@prisma/client';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { dateRange, padId } from '../common/ids';
@@ -70,19 +70,38 @@ export class UsersService {
 
   async create(dto: UpsertUserDto) {
     const count = await this.prisma.appUser.count();
-    return this.prisma.appUser.create({
-      data: {
-        ...dto,
-        publicId: String(10001 + count),
-        memberCode: padId('K', 1000 + count),
-        wallet: { create: { balanceCents: 0 } },
-      },
-    });
+    try {
+      return await this.prisma.appUser.create({
+        data: {
+          ...dto,
+          email: dto.email?.toLowerCase(),
+          publicId: String(10001 + count),
+          memberCode: padId('K', 1000 + count),
+          wallet: { create: { balanceCents: 0 } },
+        },
+      });
+    } catch (err) {
+      this.rethrowUnique(err);
+    }
   }
 
   async update(id: string, dto: UpsertUserDto) {
     await this.get(id);
-    return this.prisma.appUser.update({ where: { id }, data: dto });
+    try {
+      return await this.prisma.appUser.update({
+        where: { id },
+        data: { ...dto, email: dto.email?.toLowerCase() },
+      });
+    } catch (err) {
+      this.rethrowUnique(err);
+    }
+  }
+
+  private rethrowUnique(err: unknown): never {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      throw new ConflictException('Email or phone is already in use');
+    }
+    throw err;
   }
 
   async remove(id: string) {
