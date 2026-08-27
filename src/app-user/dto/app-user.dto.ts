@@ -1,74 +1,93 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { BookRegion, DonationType, PaymentMethod } from '@prisma/client';
 
 export class AppDonateDto {
+  @ApiProperty({ enum: DonationType, example: DonationType.DOCTOR })
   @IsEnum(DonationType)
   type: DonationType;
 
+  @ApiProperty({ example: 150000, description: 'Amount in paisa. NPR 1500 = 150000. Gateway minimum 1000.' })
   @IsInt()
   @Min(1)
   amountCents: number;
 
+  @ApiProperty({ enum: PaymentMethod, example: PaymentMethod.KHALTI })
   @IsEnum(PaymentMethod)
   method: PaymentMethod;
 
+  @ApiPropertyOptional({ example: 'For the doctors fund' })
   @IsOptional()
   @IsString()
   note?: string;
 }
 
 export class AppMembershipDto {
+  @ApiProperty({ example: 'cmt9x6b5p0000ijh2xq38b0b1' })
   @IsString()
   planId: string;
 
+  @ApiProperty({ enum: PaymentMethod, example: PaymentMethod.ESEWA })
   @IsEnum(PaymentMethod)
   method: PaymentMethod;
 }
 
 export class AppBookOrderDto {
+  @ApiProperty({ example: 'cmt9x6b5p0000ijh2xq38b0b1' })
   @IsString()
   bookId: string;
 
+  @ApiProperty({ example: 1 })
   @IsInt()
   @Min(1)
   @Type(() => Number)
   qty: number;
 
+  @ApiProperty({ enum: BookRegion, example: BookRegion.INSIDE_VALLEY })
   @IsEnum(BookRegion)
   region: BookRegion;
 
+  @ApiProperty({ enum: PaymentMethod, example: PaymentMethod.KHALTI })
   @IsEnum(PaymentMethod)
   method: PaymentMethod;
 
+  @ApiPropertyOptional({ example: 'Kathmandu' })
   @IsOptional()
   @IsString()
   city?: string;
 }
 
 export class AppDriverApplyDto {
+  @ApiProperty({ example: 'Ram Bahadur' })
   @IsString()
   name: string;
 
+  @ApiProperty({ example: 'NP-12345' })
   @IsString()
   licenseNumber: string;
 
+  @ApiProperty({ example: 'Bike' })
   @IsString()
   vehicleType: string;
 
+  @ApiProperty({ example: 'BA 10 PA 1234' })
   @IsString()
   vehicleNumber: string;
 
+  @ApiPropertyOptional({ example: 'Kathmandu' })
   @IsOptional()
   @IsString()
   city?: string;
 }
 
 export class WalletTopupDto {
+  @ApiProperty({ example: 50000, description: 'Amount in paisa. NPR 500 = 50000.' })
   @IsInt()
   @Min(1)
   amountCents: number;
 
+  @ApiProperty({ enum: PaymentMethod, example: PaymentMethod.ESEWA })
   @IsEnum(PaymentMethod)
   method: PaymentMethod;
 }

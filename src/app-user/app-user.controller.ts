@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiTags } from '@nestjs/swagger';
 import { UserAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
@@ -29,6 +29,7 @@ export class AppUserController {
   }
 
   @Post('donate')
+  @ApiBody({ type: AppDonateDto })
   donate(@CurrentUser() user: { sub: string }, @Body() dto: AppDonateDto) {
     return this.app.donate(user.sub, dto);
   }
@@ -44,6 +45,7 @@ export class AppUserController {
   }
 
   @Post('memberships')
+  @ApiBody({ type: AppMembershipDto })
   join(@CurrentUser() user: { sub: string }, @Body() dto: AppMembershipDto) {
     return this.app.joinMembership(user.sub, dto);
   }
@@ -54,6 +56,7 @@ export class AppUserController {
   }
 
   @Post('book-orders')
+  @ApiBody({ type: AppBookOrderDto })
   orderBook(@CurrentUser() user: { sub: string }, @Body() dto: AppBookOrderDto) {
     return this.app.orderBook(user.sub, dto);
   }
@@ -69,6 +72,7 @@ export class AppUserController {
   }
 
   @Post('driver-registrations')
+  @ApiBody({ type: AppDriverApplyDto })
   apply(@CurrentUser() user: { sub: string }, @Body() dto: AppDriverApplyDto) {
     return this.app.applyDriver(user.sub, dto);
   }
@@ -94,11 +98,13 @@ export class AppUserController {
   }
 
   @Post('wallet/topup')
+  @ApiBody({ type: WalletTopupDto })
   topup(@CurrentUser() user: { sub: string }, @Body() dto: WalletTopupDto) {
     return this.app.topup(user.sub, dto);
   }
 
   @Post('sos')
+  @ApiBody({ type: CreateSosDto })
   sendSos(@CurrentUser() user: { sub: string }, @Body() dto: CreateSosDto) {
     return this.sos.create(user.sub, dto);
   }
