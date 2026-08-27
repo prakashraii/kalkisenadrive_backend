@@ -102,17 +102,18 @@ export class MembershipsService {
         method: dto.method,
         purpose: 'MEMBERSHIP',
       });
-      return tx.membership.create({
+      const membership = await tx.membership.create({
         data: {
           userId: dto.userId,
           planId: plan.id,
           paymentId: payment.id,
           startedAt,
           expiresAt,
-          status: payment.status === 'APPROVED' ? 'ACTIVE' : 'ACTIVE',
+          status: payment.status === 'APPROVED' ? 'ACTIVE' : 'PENDING',
         },
         include: { user: true, plan: true, payment: true },
       });
+      return membership;
     });
   }
 

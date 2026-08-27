@@ -3,6 +3,8 @@ import { ApiTags } from '@nestjs/swagger';
 import { UserAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
+import { CreateSosDto } from '../sos/dto/sos.dto';
+import { SosService } from '../sos/sos.service';
 import { AppUserService } from './app-user.service';
 import {
   AppBookOrderDto,
@@ -16,7 +18,15 @@ import {
 @UserAuth()
 @Controller('app')
 export class AppUserController {
-  constructor(private readonly app: AppUserService) {}
+  constructor(
+    private readonly app: AppUserService,
+    private readonly sos: SosService,
+  ) {}
+
+  @Get('home')
+  home() {
+    return this.app.home();
+  }
 
   @Post('donate')
   donate(@CurrentUser() user: { sub: string }, @Body() dto: AppDonateDto) {
@@ -63,6 +73,11 @@ export class AppUserController {
     return this.app.applyDriver(user.sub, dto);
   }
 
+  @Get('driver-registrations/me')
+  myDriver(@CurrentUser() user: { sub: string }) {
+    return this.app.myDriverRegistration(user.sub);
+  }
+
   @Get('videos')
   videos() {
     return this.app.videos();
@@ -81,5 +96,10 @@ export class AppUserController {
   @Post('wallet/topup')
   topup(@CurrentUser() user: { sub: string }, @Body() dto: WalletTopupDto) {
     return this.app.topup(user.sub, dto);
+  }
+
+  @Post('sos')
+  sendSos(@CurrentUser() user: { sub: string }, @Body() dto: CreateSosDto) {
+    return this.sos.create(user.sub, dto);
   }
 }

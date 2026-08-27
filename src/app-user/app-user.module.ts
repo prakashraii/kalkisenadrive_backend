@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { BooksModule } from '../books/books.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { SosModule } from '../sos/sos.module';
 import { AppUserController } from './app-user.controller';
 import { AppUserService } from './app-user.service';
 
 @Module({
-  imports: [PaymentsModule, BooksModule],
+  imports: [PaymentsModule, BooksModule, SosModule],
   controllers: [AppUserController],
   providers: [AppUserService],
 })

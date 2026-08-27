@@ -1,4 +1,4 @@
-import { BookRegion, BookStatus, BookType, PaymentMethod } from '@prisma/client';
+import { BookOfferKind, BookRegion, BookStatus, BookType, PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsArray, IsEnum, IsIn, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 
@@ -70,6 +70,10 @@ export class UpsertBookDto {
   @IsOptional()
   @IsEnum(BookStatus)
   status?: BookStatus;
+
+  @IsOptional()
+  @IsEnum(BookOfferKind)
+  offerKind?: BookOfferKind;
 
   @IsOptional()
   @IsArray()

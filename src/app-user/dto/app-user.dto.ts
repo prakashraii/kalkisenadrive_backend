@@ -68,4 +68,7 @@ export class WalletTopupDto {
   @IsInt()
   @Min(1)
   amountCents: number;
+
+  @IsEnum(PaymentMethod)
+  method: PaymentMethod;
 }

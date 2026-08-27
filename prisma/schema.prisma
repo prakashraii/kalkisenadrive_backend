@@ -39,12 +39,15 @@ enum DevicePlatform {
 enum PaymentMethod {
   BANK
   WALLET
+  ESEWA
+  KHALTI
 }
 
 enum PaymentPurpose {
   DONATION
   MEMBERSHIP
   BOOK_ORDER
+  WALLET_TOPUP
 }
 
 enum PaymentStatus {
@@ -65,6 +68,7 @@ enum DonationType {
 }
 
 enum MembershipStatus {
+  PENDING
   ACTIVE
   EXPIRED
   CANCELLED
@@ -116,6 +120,12 @@ enum BookType {
   DIGITAL
 }
 
+enum BookOfferKind {
+  NONE
+  VALLEY_CLINIC
+  SPONSOR_GENZ
+}
+
 enum BookRegion {
   INSIDE_VALLEY
   OUTSIDE_VALLEY
@@ -138,6 +148,12 @@ enum PushAudience {
 enum PushStatus {
   DRAFT
   SENT
+}
+
+enum SosAlertStatus {
+  OPEN
+  ACKED
+  CLOSED
 }
 
 model Admin {
@@ -178,6 +194,7 @@ model AppUser {
   deviceTokens        DeviceToken[]
   wallet              Wallet?
   passwordResetTokens PasswordResetToken[]
+  sosAlerts           SosAlert[]
 
   @@index([status])
   @@index([createdAt])
@@ -241,23 +258,26 @@ model DeviceToken {
 }
 
 model Payment {
-  id          String              @id @default(cuid())
-  publicId    String              @unique
-  userId      String
-  user        AppUser             @relation(fields: [userId], references: [id])
-  amountCents Int
-  currency    String              @default("NPR")
-  method      PaymentMethod
-  purpose     PaymentPurpose
-  status      PaymentStatus       @default(PENDING)
-  providerRef String?
-  paidAt      DateTime?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  donation    Donation?
-  membership  Membership?
-  bookOrder   BookOrder?
-  walletTxns  WalletTransaction[]
+  id            String              @id @default(cuid())
+  publicId      String              @unique
+  userId        String
+  user          AppUser             @relation(fields: [userId], references: [id])
+  amountCents   Int
+  currency      String              @default("NPR")
+  method        PaymentMethod
+  purpose       PaymentPurpose
+  status        PaymentStatus       @default(PENDING)
+  provider      String?
+  providerRef   String?             @unique
+  checkoutUrl   String?
+  returnPayload Json?
+  paidAt        DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  donation      Donation?
+  membership    Membership?
+  bookOrder     BookOrder?
+  walletTxns    WalletTransaction[]
 
   @@index([status])
   @@index([purpose])
@@ -449,6 +469,7 @@ model Book {
   shortDetails String?         @db.Text
   language     String          @default("en")
   status       BookStatus      @default(AVAILABLE)
+  offerKind    BookOfferKind   @default(NONE)
   deletedAt    DateTime?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
@@ -457,6 +478,7 @@ model Book {
 
   @@index([status])
   @@index([type])
+  @@index([offerKind])
 }
 
 model BookChapter {
@@ -517,10 +539,29 @@ model Video {
   sourceUrl    String
   thumbnailUrl String?
   published    Boolean   @default(false)
+  isFeatured   Boolean   @default(false)
   sortOrder    Int       @default(0)
   deletedAt    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+}
+
+model SosAlert {
+  id        String         @id @default(cuid())
+  userId    String
+  user      AppUser        @relation(fields: [userId], references: [id])
+  lat       Float
+  lng       Float
+  accuracy  Float?
+  note      String?
+  status    SosAlertStatus @default(OPEN)
+  ackedAt   DateTime?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([status])
+  @@index([userId])
+  @@index([createdAt])
 }
 
 model PushCampaign {

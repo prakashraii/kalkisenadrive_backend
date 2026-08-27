@@ -39,6 +39,11 @@ export class UpsertVideoDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => toBoolean(value))
+  @IsBoolean()
+  isFeatured?: boolean;
 }
 
 export class UploadVideoDto {
@@ -63,4 +68,9 @@ export class UploadVideoDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => toBoolean(value))
+  @IsBoolean()
+  isFeatured?: boolean;
 }

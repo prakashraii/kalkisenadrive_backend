@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import { BooksService } from '../books/books.service';
@@ -18,10 +19,41 @@ export class AppUserService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
     private readonly booksService: BooksService,
+    private readonly config: ConfigService,
   ) {}
 
-  donate(userId: string, dto: AppDonateDto) {
-    return this.prisma.$transaction(async (tx) => {
+  async home() {
+    const [featuredVideo, services, paymentMethods] = await Promise.all([
+      this.featuredVideo(),
+      this.serviceBooks(),
+      Promise.resolve(this.payments.getAppPaymentMethods()),
+    ]);
+    return {
+      actions: [
+        { key: 'DONATE_DOCTOR', title: 'Donate Doctors', type: 'DOCTOR' },
+        { key: 'DONATE_DOWRY', title: 'Donate abolish dowry', type: 'DOWRY' },
+        { key: 'RESEARCH', title: 'Join kalkiism Research', href: 'membership-plans' },
+        { key: 'DRIVER', title: 'Become A Driver', href: 'driver-registrations' },
+      ],
+      featuredVideo,
+      share: {
+        title: this.config.get<string>('APP_SHARE_TITLE') ?? 'Kalki Sena Drive',
+        text:
+          this.config.get<string>('APP_SHARE_TEXT') ??
+          'Share the Kalki Sena Drive app with your community.',
+        url: this.config.get<string>('APP_SHARE_URL') ?? 'https://kalkisenadrive.webstudiomatrix.com',
+      },
+      sos: {
+        enabled: (this.config.get<string>('SOS_ENABLED') ?? 'true') !== 'false',
+        emergencyPhone: this.config.get<string>('SOS_EMERGENCY_PHONE') ?? '100',
+      },
+      services,
+      paymentMethods: paymentMethods.data,
+    };
+  }
+
+  async donate(userId: string, dto: AppDonateDto) {
+    const donation = await this.prisma.$transaction(async (tx) => {
       const payment = await this.payments.record(tx, {
         userId,
         amountCents: dto.amountCents,
@@ -33,6 +65,7 @@ export class AppUserService {
         include: { payment: true },
       });
     });
+    return this.payments.withCheckout(donation);
   }
 
   plans() {
@@ -45,7 +78,7 @@ export class AppUserService {
     const startedAt = new Date();
     const expiresAt = new Date(startedAt);
     expiresAt.setMonth(expiresAt.getMonth() + plan.durationMonths);
-    return this.prisma.$transaction(async (tx) => {
+    const membership = await this.prisma.$transaction(async (tx) => {
       const payment = await this.payments.record(tx, {
         userId,
         amountCents: plan.priceCents,
@@ -53,10 +86,18 @@ export class AppUserService {
         purpose: 'MEMBERSHIP',
       });
       return tx.membership.create({
-        data: { userId, planId: plan.id, paymentId: payment.id, startedAt, expiresAt },
+        data: {
+          userId,
+          planId: plan.id,
+          paymentId: payment.id,
+          startedAt,
+          expiresAt,
+          status: payment.status === 'APPROVED' ? 'ACTIVE' : 'PENDING',
+        },
         include: { plan: true, payment: true },
       });
     });
+    return this.payments.withCheckout(membership);
   }
 
   myMemberships(userId: string) {
@@ -83,7 +124,17 @@ export class AppUserService {
     });
   }
 
-  enrollClinic(userId: string, clinicId: string) {
+  async enrollClinic(userId: string, clinicId: string) {
+    const clinic = await this.prisma.clinic.findFirst({
+      where: { id: clinicId, deletedAt: null, status: 'ACTIVE' },
+    });
+    if (!clinic) throw new NotFoundException('Clinic not found');
+    const membership = await this.prisma.membership.findFirst({
+      where: { userId, status: 'ACTIVE', expiresAt: { gt: new Date() } },
+    });
+    if (!membership) {
+      throw new BadRequestException('An active membership is required to enroll in a clinic');
+    }
     return this.prisma.clinicMember.upsert({
       where: { userId_clinicId: { userId, clinicId } },
       create: { userId, clinicId },
@@ -112,15 +163,23 @@ export class AppUserService {
     });
   }
 
+  myDriverRegistration(userId: string) {
+    return this.prisma.driverRegistration.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      include: { documents: true },
+    });
+  }
+
   videos() {
     return this.prisma.video.findMany({
       where: { deletedAt: null, published: true },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [{ isFeatured: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }],
     });
   }
 
   paymentMethods() {
-    return this.payments.getPaymentMethods();
+    return this.payments.getAppPaymentMethods();
   }
 
   async wallet(userId: string) {
@@ -132,24 +191,52 @@ export class AppUserService {
     return wallet;
   }
 
-  topup(userId: string, dto: WalletTopupDto) {
-    return this.prisma.$transaction(async (tx) => {
-      let wallet = await tx.wallet.findUnique({ where: { userId } });
-      if (!wallet) wallet = await tx.wallet.create({ data: { userId, balanceCents: 0 } });
-      const updated = await tx.wallet.update({
-        where: { id: wallet.id },
-        data: { balanceCents: { increment: dto.amountCents } },
+  async topup(userId: string, dto: WalletTopupDto) {
+    if (dto.method === 'WALLET') {
+      throw new BadRequestException('Top up with eSewa or Khalti');
+    }
+    const payment = await this.prisma.$transaction(async (tx) => {
+      return this.payments.record(tx, {
+        userId,
+        amountCents: dto.amountCents,
+        method: dto.method,
+        purpose: 'WALLET_TOPUP',
       });
-      await tx.walletTransaction.create({
-        data: {
-          walletId: wallet.id,
-          type: 'CREDIT',
-          amountCents: dto.amountCents,
-          idempotencyKey: `topup-${userId}-${Date.now()}`,
-          note: 'WALLET_TOPUP',
-        },
-      });
-      return updated;
     });
+    return this.payments.withCheckout(payment);
+  }
+
+  private async featuredVideo() {
+    const featured = await this.prisma.video.findFirst({
+      where: { deletedAt: null, published: true, isFeatured: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+    });
+    if (featured) return featured;
+    return this.prisma.video.findFirst({
+      where: { deletedAt: null, published: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  private async serviceBooks() {
+    const books = await this.prisma.book.findMany({
+      where: { deletedAt: null, offerKind: { in: ['VALLEY_CLINIC', 'SPONSOR_GENZ'] } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const byKind = Object.fromEntries(books.map((b) => [b.offerKind, b]));
+    return [
+      {
+        key: 'VALLEY_CLINIC',
+        title: 'Buy book get 2 year free clinic (valley only)',
+        region: 'INSIDE_VALLEY',
+        book: byKind.VALLEY_CLINIC ?? null,
+      },
+      {
+        key: 'SPONSOR_GENZ',
+        title: 'Buy book to sponsor Gen Z (people out of valley)',
+        region: 'OUTSIDE_VALLEY',
+        book: byKind.SPONSOR_GENZ ?? null,
+      },
+    ];
   }
 }

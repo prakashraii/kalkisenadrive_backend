@@ -1,10 +1,20 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PaymentMethod, PaymentPurpose, PaymentStatus, Prisma } from '@prisma/client';
 import { paginateMeta } from '../common/dto/pagination.dto';
 import { padId } from '../common/ids';
 import { grantBookOrderBonus } from '../memberships/book-bonus';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentQueryDto, UpsertBankAccountDto, UpsertWalletAccountDto } from './dto/payment.dto';
+import { EsewaGateway } from './esewa.gateway';
+import { KhaltiGateway } from './khalti.gateway';
+import { paymentReturnDeepLink } from './payment-config';
 
 export type RecordPaymentInput = {
   userId: string;
@@ -14,9 +24,23 @@ export type RecordPaymentInput = {
   idempotencyKey?: string;
 };
 
+export type CheckoutPayload = {
+  provider: 'ESEWA' | 'KHALTI';
+  paymentUrl: string | null;
+  formUrl: string | null;
+  formFields: Record<string, string> | null;
+} | null;
+
+const GATEWAY_MIN_CENTS = 1000;
+
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    private readonly esewa: EsewaGateway,
+    private readonly khalti: KhaltiGateway,
+  ) {}
 
   async list(query: PaymentQueryDto) {
     const page = Math.max(1, Number(query.page) || 1);
@@ -59,40 +83,59 @@ export class PaymentsService {
     return this.toRow(payment, 1);
   }
 
-  async approve(id: string) {
+  async getForUser(id: string, userId: string) {
     const payment = await this.prisma.payment.findUnique({
       where: { id },
-      include: { bookOrder: true },
+      include: { user: true, donation: true, membership: true, bookOrder: true },
+    });
+    if (!payment || payment.userId !== userId) throw new NotFoundException('Payment not found');
+    const checkout =
+      payment.status === 'PENDING' ? await this.attachCheckout(payment) : this.existingCheckout(payment);
+    return { payment: this.toPublic(payment), checkout };
+  }
+
+  async approve(id: string) {
+    return this.fulfill(id);
+  }
+
+  async reject(id: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id },
+      include: { bookOrder: true, membership: true },
     });
     if (!payment) throw new NotFoundException('Payment not found');
-    if (payment.status !== 'PENDING') throw new BadRequestException('Only pending payments can be approved');
+    if (payment.status !== 'PENDING') throw new BadRequestException('Only pending payments can be rejected');
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.payment.update({
         where: { id },
-        data: { status: 'APPROVED', paidAt: new Date() },
+        data: { status: 'REJECTED' },
       });
-      if (payment.purpose === 'BOOK_ORDER' && payment.bookOrder) {
+      if (payment.bookOrder && payment.bookOrder.status === 'PENDING') {
         await tx.bookOrder.update({
           where: { id: payment.bookOrder.id },
-          data: { status: 'APPROVED' },
+          data: { status: 'CANCELLED' },
         });
-        await grantBookOrderBonus(tx, payment.bookOrder);
+      }
+      if (payment.membership && payment.membership.status === 'PENDING') {
+        await tx.membership.update({
+          where: { id: payment.membership.id },
+          data: { status: 'CANCELLED' },
+        });
       }
       return updated;
     });
   }
 
-  async reject(id: string) {
-    const payment = await this.prisma.payment.findUnique({ where: { id } });
-    if (!payment) throw new NotFoundException('Payment not found');
-    if (payment.status !== 'PENDING') throw new BadRequestException('Only pending payments can be rejected');
-    return this.prisma.payment.update({
-      where: { id },
-      data: { status: 'REJECTED' },
-    });
-  }
-
   async record(tx: Prisma.TransactionClient, input: RecordPaymentInput) {
+    if ((input.method === 'ESEWA' || input.method === 'KHALTI') && input.amountCents < GATEWAY_MIN_CENTS) {
+      throw new BadRequestException('Minimum gateway amount is NPR 10');
+    }
+    if (input.method === 'ESEWA' && !this.esewa.isEnabled()) {
+      throw new ServiceUnavailableException('eSewa is not configured');
+    }
+    if (input.method === 'KHALTI' && !this.khalti.isEnabled()) {
+      throw new ServiceUnavailableException('Khalti is not configured');
+    }
     const count = await tx.payment.count();
     if (input.method === 'WALLET') {
       const wallet = await tx.wallet.findUnique({ where: { userId: input.userId } });
@@ -131,15 +174,239 @@ export class PaymentsService {
         publicId: padId('TRA', 99 + count),
         userId: input.userId,
         amountCents: input.amountCents,
-        method: 'BANK',
+        method: input.method,
         purpose: input.purpose,
         status: 'PENDING',
+        provider: input.method === 'ESEWA' || input.method === 'KHALTI' ? input.method : null,
       },
     });
   }
 
+  async withCheckout<T extends { id?: string; payment?: { id: string } | null }>(entity: T) {
+    const paymentId = entity.payment?.id ?? entity.id;
+    if (!paymentId) throw new NotFoundException('Payment not found');
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { user: true },
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    const checkout = await this.attachCheckout(payment);
+    return { ...entity, payment: this.toPublic(payment), checkout };
+  }
+
+  async attachCheckout(payment: {
+    id: string;
+    publicId: string;
+    amountCents: number;
+    method: PaymentMethod;
+    purpose: PaymentPurpose;
+    status: PaymentStatus;
+    providerRef: string | null;
+    checkoutUrl: string | null;
+    user: { name: string; email: string | null; phone: string | null };
+  }): Promise<CheckoutPayload> {
+    if (payment.status !== 'PENDING') return this.existingCheckout(payment);
+    if (payment.method === 'ESEWA') {
+      const { formUrl, formFields } = this.esewa.buildForm(payment);
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { checkoutUrl: formUrl, provider: 'ESEWA' },
+      });
+      return { provider: 'ESEWA', paymentUrl: null, formUrl, formFields };
+    }
+    if (payment.method === 'KHALTI') {
+      if (payment.checkoutUrl && payment.providerRef) {
+        return {
+          provider: 'KHALTI',
+          paymentUrl: payment.checkoutUrl,
+          formUrl: null,
+          formFields: null,
+        };
+      }
+      const initiated = await this.khalti.initiate({
+        publicId: payment.publicId,
+        amountCents: payment.amountCents,
+        purpose: payment.purpose,
+        customer: payment.user,
+      });
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          provider: 'KHALTI',
+          providerRef: initiated.pidx,
+          checkoutUrl: initiated.payment_url,
+        },
+      });
+      return {
+        provider: 'KHALTI',
+        paymentUrl: initiated.payment_url,
+        formUrl: null,
+        formFields: null,
+      };
+    }
+    return null;
+  }
+
+  async handleEsewaReturn(data?: string) {
+    if (!data) throw new BadRequestException('Missing eSewa data');
+    const payload = this.esewa.decodeCallback(data);
+    try {
+      this.esewa.verifyCallback(payload);
+    } catch {
+      // Status API is the source of truth if the redirect signature is malformed.
+    }
+    const uuid = String(payload.transaction_uuid ?? '');
+    const payment = await this.prisma.payment.findUnique({ where: { publicId: uuid } });
+    if (!payment) throw new NotFoundException('Payment not found');
+    const status = await this.esewa.status(payment.publicId, payment.amountCents);
+    if (String(status.status).toUpperCase() !== 'COMPLETE') {
+      if (['CANCELED', 'NOT_FOUND'].includes(String(status.status).toUpperCase()) && payment.status === 'PENDING') {
+        await this.reject(payment.id).catch(() => undefined);
+      }
+      return { payment, redirect: paymentReturnDeepLink(this.config, payment.id, 'FAILED') };
+    }
+    const fulfilled = await this.fulfill(payment.id, {
+      providerRef: status.refId ?? payload.transaction_code,
+      returnPayload: payload,
+    });
+    return { payment: fulfilled, redirect: paymentReturnDeepLink(this.config, payment.id, 'APPROVED') };
+  }
+
+  async handleKhaltiReturn(pidx?: string, purchaseOrderId?: string) {
+    if (!pidx && !purchaseOrderId) throw new BadRequestException('Missing Khalti pidx');
+    const payment =
+      (pidx ? await this.prisma.payment.findUnique({ where: { providerRef: pidx } }) : null) ??
+      (purchaseOrderId
+        ? await this.prisma.payment.findUnique({ where: { publicId: purchaseOrderId } })
+        : null);
+    if (!payment) throw new NotFoundException('Payment not found');
+    const lookup = await this.khalti.lookup(pidx || payment.providerRef || '');
+    if (lookup.status === 'Completed') {
+      if (lookup.total_amount !== payment.amountCents) {
+        throw new BadRequestException('Khalti amount mismatch');
+      }
+      const fulfilled = await this.fulfill(payment.id, {
+        providerRef: lookup.transaction_id ?? pidx,
+        returnPayload: lookup,
+      });
+      return { payment: fulfilled, redirect: paymentReturnDeepLink(this.config, payment.id, 'APPROVED') };
+    }
+    if (['User canceled', 'Expired', 'Refunded'].includes(lookup.status) && payment.status === 'PENDING') {
+      await this.reject(payment.id).catch(() => undefined);
+    }
+    return { payment, redirect: paymentReturnDeepLink(this.config, payment.id, 'FAILED') };
+  }
+
+  async verifyForUser(id: string, userId: string) {
+    const payment = await this.prisma.payment.findUnique({ where: { id } });
+    if (!payment || payment.userId !== userId) throw new NotFoundException('Payment not found');
+    if (payment.status === 'APPROVED') return { payment: this.toPublic(payment), checkout: null };
+    if (payment.method === 'BANK' || payment.method === 'WALLET') {
+      throw new ForbiddenException('This payment cannot be self-verified');
+    }
+    if (payment.method === 'ESEWA') {
+      const status = await this.esewa.status(payment.publicId, payment.amountCents);
+      if (String(status.status).toUpperCase() !== 'COMPLETE') {
+        throw new BadRequestException('eSewa payment is not complete');
+      }
+      const fulfilled = await this.fulfill(payment.id, { providerRef: status.refId ?? undefined, returnPayload: status });
+      return { payment: this.toPublic(fulfilled), checkout: null };
+    }
+    if (payment.method === 'KHALTI') {
+      if (!payment.providerRef) throw new BadRequestException('Khalti payment has not been initiated');
+      const lookup = await this.khalti.lookup(payment.providerRef);
+      if (lookup.status !== 'Completed') throw new BadRequestException('Khalti payment is not complete');
+      if (lookup.total_amount !== payment.amountCents) throw new BadRequestException('Khalti amount mismatch');
+      const fulfilled = await this.fulfill(payment.id, {
+        providerRef: lookup.transaction_id ?? payment.providerRef,
+        returnPayload: lookup,
+      });
+      return { payment: this.toPublic(fulfilled), checkout: null };
+    }
+    throw new BadRequestException('Unsupported payment method');
+  }
+
+  async fulfill(id: string, extra?: { providerRef?: string | null; returnPayload?: unknown }) {
+    return this.prisma.$transaction(async (tx) => {
+      const pending = await tx.payment.findUnique({ where: { id } });
+      if (!pending) throw new NotFoundException('Payment not found');
+      const claimed = await tx.payment.updateMany({
+        where: { id, status: 'PENDING' },
+        data: {
+          status: 'APPROVED',
+          paidAt: new Date(),
+          ...(extra?.providerRef && !pending.providerRef ? { providerRef: extra.providerRef } : {}),
+          ...(extra?.returnPayload !== undefined
+            ? { returnPayload: extra.returnPayload as Prisma.InputJsonValue }
+            : {}),
+        },
+      });
+      const payment = await tx.payment.findUnique({
+        where: { id },
+        include: {
+          membership: { include: { plan: true } },
+          bookOrder: { include: { items: true } },
+        },
+      });
+      if (!payment) throw new NotFoundException('Payment not found');
+      if (claimed.count === 0) {
+        if (payment.status === 'APPROVED') return payment;
+        throw new BadRequestException('Only pending payments can be approved');
+      }
+      if (payment.purpose === 'MEMBERSHIP' && payment.membership) {
+        const now = new Date();
+        const expiresAt = new Date(now);
+        expiresAt.setMonth(expiresAt.getMonth() + payment.membership.plan.durationMonths);
+        await tx.membership.update({
+          where: { id: payment.membership.id },
+          data: { status: 'ACTIVE', startedAt: now, expiresAt },
+        });
+      }
+      if (payment.purpose === 'BOOK_ORDER' && payment.bookOrder) {
+        await this.fulfillBookOrder(tx, payment.bookOrder);
+      }
+      if (payment.purpose === 'WALLET_TOPUP') {
+        await this.creditWallet(tx, payment);
+      }
+      return payment;
+    });
+  }
+
+  async fulfillIfApproved(
+    tx: Prisma.TransactionClient,
+    payment: { id: string; status: PaymentStatus; purpose: PaymentPurpose },
+  ) {
+    if (payment.status !== 'APPROVED') return;
+    if (payment.purpose === 'BOOK_ORDER') {
+      const order = await tx.bookOrder.findUnique({
+        where: { paymentId: payment.id },
+        include: { items: true },
+      });
+      if (order) await this.fulfillBookOrder(tx, order);
+    }
+    if (payment.purpose === 'MEMBERSHIP') {
+      const membership = await tx.membership.findUnique({
+        where: { paymentId: payment.id },
+        include: { plan: true },
+      });
+      if (membership && membership.status !== 'ACTIVE') {
+        const now = new Date();
+        const expiresAt = new Date(now);
+        expiresAt.setMonth(expiresAt.getMonth() + membership.plan.durationMonths);
+        await tx.membership.update({
+          where: { id: membership.id },
+          data: { status: 'ACTIVE', startedAt: now, expiresAt },
+        });
+      }
+    }
+    if (payment.purpose === 'WALLET_TOPUP') {
+      const row = await tx.payment.findUnique({ where: { id: payment.id } });
+      if (row) await this.creditWallet(tx, row);
+    }
+  }
+
   async summary() {
-    const [approved, all, bank, wallet] = await this.prisma.$transaction([
+    const [approved, all, bank, wallet, gateway] = await this.prisma.$transaction([
       this.prisma.payment.aggregate({ where: { status: 'APPROVED' }, _sum: { amountCents: true } }),
       this.prisma.payment.aggregate({ _sum: { amountCents: true } }),
       this.prisma.payment.aggregate({
@@ -150,42 +417,32 @@ export class PaymentsService {
         where: { status: 'APPROVED', method: 'WALLET' },
         _sum: { amountCents: true },
       }),
+      this.prisma.payment.aggregate({
+        where: { status: 'APPROVED', method: { in: ['ESEWA', 'KHALTI'] } },
+        _sum: { amountCents: true },
+      }),
     ]);
     return {
       balanceCents: approved._sum.amountCents ?? 0,
       totalTransactionCents: all._sum.amountCents ?? 0,
       bankCents: bank._sum.amountCents ?? 0,
       walletCents: wallet._sum.amountCents ?? 0,
+      gatewayCents: gateway._sum.amountCents ?? 0,
     };
   }
 
-  async getPaymentMethods() {
-    const [banks, wallets] = await Promise.all([this.listBanks(), this.listWallets()]);
+  getAppPaymentMethods() {
     return {
       data: [
-        {
-          id: 'bank',
-          name: 'Bank Transfer',
-          type: 'bank',
-          enabled: banks.length > 0,
-          accounts: banks,
-        },
-        {
-          id: 'wallet',
-          name: 'Wallet',
-          type: 'wallet',
-          enabled: true,
-          accounts: wallets,
-        },
-        ...wallets.map((w) => ({
-          id: w.id,
-          name: w.name,
-          type: 'gateway' as const,
-          enabled: true,
-          account: w,
-        })),
+        { id: 'esewa', name: 'eSewa', type: 'gateway' as const, enabled: this.esewa.isEnabled() },
+        { id: 'khalti', name: 'Khalti', type: 'gateway' as const, enabled: this.khalti.isEnabled() },
+        { id: 'wallet', name: 'Wallet', type: 'wallet' as const, enabled: true },
       ],
     };
+  }
+
+  getPaymentMethods() {
+    return this.getAppPaymentMethods();
   }
 
   listBanks() {
@@ -250,6 +507,26 @@ export class PaymentsService {
     return { success: true };
   }
 
+  toPublic(p: {
+    id: string;
+    publicId: string;
+    amountCents: number;
+    method: PaymentMethod;
+    purpose: PaymentPurpose;
+    status: PaymentStatus;
+    paidAt: Date | null;
+  }) {
+    return {
+      id: p.id,
+      publicId: p.publicId,
+      amountCents: p.amountCents,
+      method: p.method,
+      purpose: p.purpose,
+      status: p.status,
+      paidAt: p.paidAt,
+    };
+  }
+
   toRow(
     p: {
       id: string;
@@ -292,9 +569,78 @@ export class PaymentsService {
       date: p.paidAt ?? p.createdAt,
     };
   }
-}
 
-function slugWalletMethod(name: string) {
-  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return slug || 'wallet';
+  private existingCheckout(payment: {
+    method: PaymentMethod;
+    checkoutUrl: string | null;
+  }): CheckoutPayload {
+    if (payment.method === 'ESEWA' && payment.checkoutUrl) {
+      return { provider: 'ESEWA', paymentUrl: null, formUrl: payment.checkoutUrl, formFields: null };
+    }
+    if (payment.method === 'KHALTI' && payment.checkoutUrl) {
+      return { provider: 'KHALTI', paymentUrl: payment.checkoutUrl, formUrl: null, formFields: null };
+    }
+    return null;
+  }
+
+  private async fulfillBookOrder(
+    tx: Prisma.TransactionClient,
+    order: {
+      id: string;
+      userId: string;
+      region: 'INSIDE_VALLEY' | 'OUTSIDE_VALLEY';
+      status: string;
+      membershipGrantedAt: Date | null;
+      items: { bookId: string; qty: number }[];
+    },
+  ) {
+    if (order.status !== 'APPROVED') {
+      await tx.bookOrder.update({ where: { id: order.id }, data: { status: 'APPROVED' } });
+    }
+    if (order.status === 'PENDING') {
+      for (const item of order.items) {
+        const book = await tx.book.findUnique({ where: { id: item.bookId } });
+        if (!book) continue;
+        if (book.type === 'PHYSICAL') {
+          if (book.stock < item.qty) throw new BadRequestException('Insufficient stock');
+          await tx.book.update({
+            where: { id: book.id },
+            data: {
+              stock: { decrement: item.qty },
+              status: book.stock - item.qty <= 0 ? 'OUT_OF_STOCK' : book.status,
+            },
+          });
+        }
+      }
+    }
+    if (order.region === 'INSIDE_VALLEY') {
+      await grantBookOrderBonus(tx, order);
+    }
+  }
+
+  private async creditWallet(
+    tx: Prisma.TransactionClient,
+    payment: { id: string; userId: string; amountCents: number },
+  ) {
+    const existing = await tx.walletTransaction.findUnique({
+      where: { idempotencyKey: `topup-${payment.id}` },
+    });
+    if (existing) return;
+    let wallet = await tx.wallet.findUnique({ where: { userId: payment.userId } });
+    if (!wallet) wallet = await tx.wallet.create({ data: { userId: payment.userId, balanceCents: 0 } });
+    await tx.wallet.update({
+      where: { id: wallet.id },
+      data: { balanceCents: { increment: payment.amountCents } },
+    });
+    await tx.walletTransaction.create({
+      data: {
+        walletId: wallet.id,
+        type: 'CREDIT',
+        amountCents: payment.amountCents,
+        paymentId: payment.id,
+        idempotencyKey: `topup-${payment.id}`,
+        note: 'WALLET_TOPUP',
+      },
+    });
+  }
 }

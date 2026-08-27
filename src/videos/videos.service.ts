@@ -43,12 +43,22 @@ export class VideosService {
   }
 
   create(dto: UpsertVideoDto) {
-    return this.prisma.video.create({ data: dto });
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.isFeatured) {
+        await tx.video.updateMany({ data: { isFeatured: false } });
+      }
+      return tx.video.create({ data: dto });
+    });
   }
 
   async update(id: string, dto: UpsertVideoDto) {
     await this.get(id);
-    return this.prisma.video.update({ where: { id }, data: dto });
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.isFeatured) {
+        await tx.video.updateMany({ where: { id: { not: id } }, data: { isFeatured: false } });
+      }
+      return tx.video.update({ where: { id }, data: dto });
+    });
   }
 
   async remove(id: string) {
@@ -66,9 +76,13 @@ export class VideosService {
         sourceUrl: 'pending',
         thumbnailUrl: dto.thumbnailUrl,
         published: dto.published ?? false,
+        isFeatured: dto.isFeatured ?? false,
         sortOrder: dto.sortOrder ?? 0,
       },
     });
+    if (dto.isFeatured) {
+      await this.prisma.video.updateMany({ where: { id: { not: video.id } }, data: { isFeatured: false } });
+    }
     try {
       const sourceUrl = await this.saveVideo(video.id, file);
       const thumbnailUrl = thumbnail ? await this.saveThumbnail(video.id, thumbnail) : dto.thumbnailUrl;
@@ -89,10 +103,14 @@ export class VideosService {
       description: dto.description,
       published: dto.published,
       sortOrder: dto.sortOrder,
+      isFeatured: dto.isFeatured,
     };
     if (dto.thumbnailUrl !== undefined) data.thumbnailUrl = dto.thumbnailUrl;
     if (file?.buffer?.length) data.sourceUrl = await this.saveVideo(id, file);
     if (thumbnail?.buffer?.length) data.thumbnailUrl = await this.saveThumbnail(id, thumbnail);
+    if (dto.isFeatured) {
+      await this.prisma.video.updateMany({ where: { id: { not: id } }, data: { isFeatured: false } });
+    }
     return this.prisma.video.update({ where: { id }, data });
   }
 

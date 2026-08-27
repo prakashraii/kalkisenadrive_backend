@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { dateRange, padId } from '../common/ids';
-import { grantBookOrderBonus } from '../memberships/book-bonus';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BookChapterDto, CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
@@ -146,7 +145,7 @@ export class BooksService {
       throw new BadRequestException('Insufficient stock');
     }
     const amountCents = book.priceCents * dto.qty;
-    return this.prisma.$transaction(async (tx) => {
+    const order = await this.prisma.$transaction(async (tx) => {
       const count = await tx.bookOrder.count();
       const payment = await this.payments.record(tx, {
         userId: dto.userId,
@@ -154,7 +153,7 @@ export class BooksService {
         method: dto.method,
         purpose: 'BOOK_ORDER',
       });
-      const order = await tx.bookOrder.create({
+      const created = await tx.bookOrder.create({
         data: {
           publicId: padId('BO', 1001 + count),
           userId: dto.userId,
@@ -162,7 +161,7 @@ export class BooksService {
           region: dto.region,
           city: dto.city,
           countryCode: dto.countryCode ?? 'NP',
-          status: payment.status === 'APPROVED' ? 'APPROVED' : 'PENDING',
+          status: 'PENDING',
           items: {
             create: {
               bookId: book.id,
@@ -174,32 +173,30 @@ export class BooksService {
         },
         include: { items: true, payment: true, user: true },
       });
-      if (book.type === 'PHYSICAL') {
-        await tx.book.update({
-          where: { id: book.id },
-          data: {
-            stock: { decrement: dto.qty },
-            status: book.stock - dto.qty <= 0 ? 'OUT_OF_STOCK' : book.status,
-          },
-        });
-      }
-      if (payment.status === 'APPROVED') {
-        await grantBookOrderBonus(tx, order);
-      }
-      return order;
+      await this.payments.fulfillIfApproved(tx, payment);
+      return tx.bookOrder.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { items: true, payment: true, user: true },
+      });
     });
+    return this.payments.withCheckout(order);
   }
 
   async updateOrder(id: string, dto: UpdateBookOrderDto) {
-    const order = await this.prisma.bookOrder.findUnique({ where: { id } });
-    if (!order) throw new NotFoundException('Order not found');
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.bookOrder.update({ where: { id }, data: { status: dto.status } });
-      if (dto.status === 'APPROVED') {
-        await grantBookOrderBonus(tx, order);
-      }
-      return updated;
+    const order = await this.prisma.bookOrder.findUnique({
+      where: { id },
+      include: { items: true, payment: true },
     });
+    if (!order) throw new NotFoundException('Order not found');
+    if (dto.status === 'APPROVED' && order.payment.status === 'PENDING') {
+      await this.payments.fulfill(order.paymentId);
+      return this.prisma.bookOrder.findUniqueOrThrow({ where: { id } });
+    }
+    if (dto.status === 'CANCELLED' && order.payment.status === 'PENDING') {
+      await this.payments.reject(order.paymentId);
+      return this.prisma.bookOrder.findUniqueOrThrow({ where: { id } });
+    }
+    return this.prisma.bookOrder.update({ where: { id }, data: { status: dto.status } });
   }
 
   private chapterCreates(chapters: BookChapterDto[]) {

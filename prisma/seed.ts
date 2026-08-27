@@ -223,6 +223,7 @@ async function main() {
           language: String(language),
           description: String(description),
           shortDetails: 'Includes 2 year membership free on purchase.',
+          offerKind: title === 'Bhagavad Gita' ? 'VALLEY_CLINIC' : title === 'Kalki Purana' ? 'SPONSOR_GENZ' : 'NONE',
         },
       }),
     ),
@@ -277,7 +278,7 @@ async function main() {
         publicId: pad('DR', 1001 + i),
         userId: user.id,
         name: user.name,
-        phone: user.phone,
+        phone: user.phone ?? `984${String(1000000 + i).slice(-7)}`,
         email: user.email,
         licenseNumber: `NP-${10000 + i}`,
         vehicleType: i % 2 === 0 ? 'Bike' : 'Car',
@@ -292,6 +293,14 @@ async function main() {
 
   await prisma.video.createMany({
     data: [
+      {
+        title: 'Message from Mr 666',
+        description: 'लुसिफर भन्दा ठूलो शैतान',
+        sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        published: true,
+        isFeatured: true,
+        sortOrder: 0,
+      },
       {
         title: 'Kalki Sena Introduction',
         description: 'Who we are and how Drive helps the community.',

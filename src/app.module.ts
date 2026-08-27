@@ -18,6 +18,7 @@ import { VideosModule } from './videos/videos.module';
 import { PaymentsModule } from './payments/payments.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AppUserModule } from './app-user/app-user.module';
+import { SosModule } from './sos/sos.module';
 
 @Module({
   controllers: [AppController],
@@ -39,6 +40,7 @@ import { AppUserModule } from './app-user/app-user.module';
     BooksModule,
     VideosModule,
     NotificationsModule,
+    SosModule,
     AppUserModule,
   ],
 })
