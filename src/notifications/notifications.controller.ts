@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 import { AdminAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -27,6 +27,7 @@ export class NotificationsController {
 
   @Post('push-campaigns')
   @ApiConsumes('multipart/form-data', 'application/json')
+  @ApiBody({ type: UpsertPushDto })
   @UseInterceptors(
     FileInterceptor('image', {
       storage: memoryStorage(),

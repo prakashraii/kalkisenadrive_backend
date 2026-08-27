@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
 import { UserAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AppAuthService } from './app-auth.service';
@@ -12,26 +11,7 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
-
-class UpdateAppProfileDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  name?: string;
-
-  @IsOptional()
-  @IsEmail()
-  email?: string;
-
-  @IsOptional()
-  @IsString()
-  city?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(2)
-  countryCode?: string;
-}
+import { UpdateAppProfileDto } from './dto/update-app-profile.dto';
 
 @ApiTags('app-auth')
 @Controller('app/auth')
