@@ -19,6 +19,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AppUserModule } from './app-user/app-user.module';
 import { SosModule } from './sos/sos.module';
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   controllers: [AppController],
@@ -42,6 +43,7 @@ import { SosModule } from './sos/sos.module';
     NotificationsModule,
     SosModule,
     AppUserModule,
+    UploadsModule,
   ],
 })
 export class AppModule {}
