@@ -41,6 +41,11 @@ export class BooksController {
     return this.books.listOrders(query);
   }
 
+  @Get('book-orders/:id')
+  getOrder(@Param('id') id: string) {
+    return this.books.getOrder(id);
+  }
+
   @Post('book-orders')
   createOrder(@Body() dto: CreateBookOrderDto) {
     return this.books.createOrder(dto);

@@ -116,27 +116,18 @@ export class BooksService {
       }),
     ]);
     return {
-      data: rows.map((o, i) => ({
-        sn: skip + i + 1,
-        id: o.id,
-        publicId: o.publicId,
-        region: o.region,
-        city: o.city,
-        countryCode: o.countryCode,
-        status: o.status,
-        userId: o.userId,
-        userName: o.user.name,
-        memberId: o.user.memberCode,
-        transId: o.payment.publicId,
-        amountCents: o.payment.amountCents,
-        method: o.payment.method,
-        paymentStatus: o.payment.status,
-        membershipGrantedAt: o.membershipGrantedAt,
-        items: o.items,
-        createdAt: o.createdAt,
-      })),
+      data: rows.map((o, i) => this.presentOrder(o, skip + i + 1)),
       meta: paginateMeta(total, page, limit),
     };
+  }
+
+  async getOrder(id: string) {
+    const order = await this.prisma.bookOrder.findUnique({
+      where: { id },
+      include: { user: true, payment: true, items: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    return this.presentOrder(order);
   }
 
   async createOrder(dto: CreateBookOrderDto) {
@@ -197,6 +188,46 @@ export class BooksService {
       return this.prisma.bookOrder.findUniqueOrThrow({ where: { id } });
     }
     return this.prisma.bookOrder.update({ where: { id }, data: { status: dto.status } });
+  }
+
+  private presentOrder(
+    o: {
+      id: string;
+      publicId: string;
+      region: string;
+      city: string | null;
+      countryCode: string;
+      status: string;
+      userId: string;
+      membershipGrantedAt: Date | null;
+      createdAt: Date;
+      user: { name: string; memberCode: string; email?: string | null; phone?: string | null };
+      payment: { publicId: string; amountCents: number; method: string; status: string };
+      items: { titleSnapshot: string; qty: number }[];
+    },
+    sn = 1,
+  ) {
+    return {
+      sn,
+      id: o.id,
+      publicId: o.publicId,
+      region: o.region,
+      city: o.city,
+      countryCode: o.countryCode,
+      status: o.status,
+      userId: o.userId,
+      userName: o.user.name,
+      memberId: o.user.memberCode,
+      email: o.user.email,
+      phone: o.user.phone,
+      transId: o.payment.publicId,
+      amountCents: o.payment.amountCents,
+      method: o.payment.method,
+      paymentStatus: o.payment.status,
+      membershipGrantedAt: o.membershipGrantedAt,
+      items: o.items,
+      createdAt: o.createdAt,
+    };
   }
 
   private chapterCreates(chapters: BookChapterDto[]) {
