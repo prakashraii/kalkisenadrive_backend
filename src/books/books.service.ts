@@ -4,17 +4,22 @@ import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagina
 import { dateRange, padId } from '../common/ids';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { BookChapterDto, BookReviewDto, CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
+import { BookChapterDto, CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
 
 const bookInclude = {
   chapters: { orderBy: [{ sortOrder: 'asc' as const }, { chapterNo: 'asc' as const }] },
-  reviews: { orderBy: [{ sortOrder: 'asc' as const }, { createdAt: 'desc' as const }] },
+  reviews: {
+    orderBy: { createdAt: 'desc' as const },
+    include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+  },
 };
 
-type BookWithRelations = Prisma.BookGetPayload<{ include: { chapters: true } }> & {
-  rating?: number;
-  reviews?: { rating: number }[];
-};
+type BookWithRelations = Prisma.BookGetPayload<{
+  include: {
+    chapters: true;
+    reviews: { include: { user: { select: { id: true; name: true; avatarUrl: true } } } };
+  };
+}>;
 
 @Injectable()
 export class BooksService {
@@ -23,7 +28,7 @@ export class BooksService {
     private readonly payments: PaymentsService,
   ) {}
 
-  async listBooks(query: PaginationQueryDto) {
+  async listBooks(query: PaginationQueryDto, userId?: string) {
     const { page, limit, skip } = skipTake(query);
     const where: Prisma.BookWhereInput = { deletedAt: null };
     if (query.search) {
@@ -44,30 +49,28 @@ export class BooksService {
       }),
     ]);
     return {
-      data: rows.map((b, i) => ({ sn: skip + i + 1, ...this.withBookExtras(b) })),
+      data: rows.map((b, i) => ({ sn: skip + i + 1, ...this.withBookExtras(b, userId) })),
       meta: paginateMeta(total, page, limit),
     };
   }
 
-  async getBook(id: string) {
+  async getBook(id: string, userId?: string) {
     const book = await this.prisma.book.findFirst({
       where: { id, deletedAt: null },
       include: bookInclude,
     });
     if (!book) throw new NotFoundException('Book not found');
-    return this.withBookExtras(book);
+    return this.withBookExtras(book, userId);
   }
 
   createBook(dto: UpsertBookDto) {
-    const { chapters, reviews, ...rest } = dto;
+    const { chapters, ...rest } = dto;
     const status = rest.stock === 0 ? 'OUT_OF_STOCK' : (rest.status ?? 'AVAILABLE');
     return this.prisma.book.create({
       data: {
         ...rest,
-        rating: this.normalizedRating(rest.rating, reviews),
         status,
         chapters: chapters?.length ? { create: this.chapterCreates(chapters) } : undefined,
-        reviews: reviews?.length ? { create: this.reviewCreates(reviews) } : undefined,
       },
       include: bookInclude,
     }).then((book) => this.withBookExtras(book));
@@ -75,7 +78,7 @@ export class BooksService {
 
   async updateBook(id: string, dto: UpsertBookDto) {
     await this.getBook(id);
-    const { chapters, reviews, ...rest } = dto;
+    const { chapters, ...rest } = dto;
     const status = rest.stock === 0 ? 'OUT_OF_STOCK' : rest.status;
     const book = await this.prisma.$transaction(async (tx) => {
       if (chapters) {
@@ -86,25 +89,9 @@ export class BooksService {
           });
         }
       }
-      if (reviews) {
-        const reviewDb = (
-          tx as unknown as {
-            bookReview: {
-              deleteMany: (args: { where: { bookId: string } }) => Promise<unknown>
-              createMany: (args: { data: Array<Record<string, unknown>> }) => Promise<unknown>
-            }
-          }
-        ).bookReview;
-        await reviewDb.deleteMany({ where: { bookId: id } });
-        if (reviews.length) {
-          await reviewDb.createMany({
-            data: this.reviewCreates(reviews).map((r) => ({ ...r, bookId: id })),
-          });
-        }
-      }
       return tx.book.update({
         where: { id },
-        data: { ...rest, rating: this.normalizedRating(rest.rating, reviews), status },
+        data: { ...rest, status },
         include: bookInclude,
       });
     });
@@ -200,6 +187,43 @@ export class BooksService {
     return this.payments.withCheckout(order);
   }
 
+  async rateBook(userId: string, bookId: string, dto: { rating: number; comment?: string }) {
+    const book = await this.prisma.book.findFirst({
+      where: { id: bookId, deletedAt: null },
+    });
+    if (!book) throw new NotFoundException('Book not found');
+    const user = await this.prisma.appUser.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.bookReview.upsert({
+        where: { bookId_userId: { bookId, userId } },
+        create: {
+          bookId,
+          userId,
+          reviewerName: user.name,
+          rating: dto.rating,
+          comment: dto.comment,
+        },
+        update: {
+          rating: dto.rating,
+          reviewerName: user.name,
+          ...(dto.comment !== undefined ? { comment: dto.comment } : {}),
+        },
+      });
+      const agg = await tx.bookReview.aggregate({
+        where: { bookId },
+        _avg: { rating: true },
+      });
+      await tx.book.update({
+        where: { id: bookId },
+        data: { rating: Math.round((agg._avg.rating ?? 0) * 10) / 10 },
+      });
+    });
+
+    return this.getBook(bookId, userId);
+  }
+
   async updateOrder(id: string, dto: UpdateBookOrderDto) {
     const order = await this.prisma.bookOrder.findUnique({
       where: { id },
@@ -264,33 +288,29 @@ export class BooksService {
     }));
   }
 
-  private reviewCreates(reviews: BookReviewDto[]) {
-    return reviews.map((r, i) => ({
-      reviewerName: r.reviewerName,
-      rating: r.rating,
-      comment: r.comment,
-      sortOrder: r.sortOrder ?? i,
-    }));
-  }
-
-  private normalizedRating(rating?: number, reviews?: BookReviewDto[]) {
-    if (reviews?.length && (rating === undefined || rating === 0)) {
-      const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
-      return Math.round(avg * 10) / 10;
-    }
-    return rating ?? 0;
-  }
-
-  private withBookExtras(book: BookWithRelations) {
+  private withBookExtras(book: BookWithRelations, userId?: string) {
     const reviews = book.reviews ?? [];
     const ratingAvg = reviews.length
       ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10
       : (book.rating ?? 0);
+    const mappedReviews = reviews.map((r) => ({
+      id: r.id,
+      bookId: r.bookId,
+      userId: r.userId,
+      reviewerName: r.user?.name ?? r.reviewerName,
+      reviewerAvatarUrl: r.user?.avatarUrl ?? null,
+      rating: r.rating,
+      comment: r.comment,
+      createdAt: r.createdAt,
+    }));
+    const myReview = userId ? mappedReviews.find((r) => r.userId === userId) ?? null : undefined;
     return {
       ...book,
+      reviews: mappedReviews,
       membershipBonus: '2 year membership free',
       reviewCount: reviews.length,
       ratingAvg,
+      ...(userId !== undefined ? { myReview, myRating: myReview?.rating ?? null } : {}),
     };
   }
 }

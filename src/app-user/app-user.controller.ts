@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiBody, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import { UserAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
@@ -11,6 +13,7 @@ import {
   AppDonateDto,
   AppDriverApplyDto,
   AppMembershipDto,
+  AppRateBookDto,
   WalletTopupDto,
 } from './dto/app-user.dto';
 
@@ -51,13 +54,23 @@ export class AppUserController {
   }
 
   @Get('books')
-  books(@Query() query: PaginationQueryDto) {
-    return this.app.listBooks(query);
+  books(@CurrentUser() user: { sub: string }, @Query() query: PaginationQueryDto) {
+    return this.app.listBooks(query, user.sub);
   }
 
   @Get('books/:id')
-  book(@Param('id') id: string) {
-    return this.app.getBook(id);
+  book(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
+    return this.app.getBook(id, user.sub);
+  }
+
+  @Post('books/:id/rate')
+  @ApiBody({ type: AppRateBookDto })
+  rateBook(
+    @CurrentUser() user: { sub: string },
+    @Param('id') id: string,
+    @Body() dto: AppRateBookDto,
+  ) {
+    return this.app.rateBook(user.sub, id, dto);
   }
 
   @Post('book-orders')
@@ -85,6 +98,22 @@ export class AppUserController {
   @Get('driver-registrations/me')
   myDriver(@CurrentUser() user: { sub: string }) {
     return this.app.myDriverRegistration(user.sub);
+  }
+
+  @Post('driver-registrations/me/documents/:kind')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  uploadDriverDocument(
+    @CurrentUser() user: { sub: string },
+    @Param('kind') kind: string,
+    @UploadedFile() file: { buffer: Buffer; originalname: string; mimetype: string },
+  ) {
+    return this.app.uploadDriverDocument(user.sub, kind, file);
   }
 
   @Get('videos')

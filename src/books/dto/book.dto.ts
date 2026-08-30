@@ -1,6 +1,6 @@
 import { BookOfferKind, BookRegion, BookStatus, BookType, PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsEnum, IsIn, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 
 export class BookChapterDto {
   @IsOptional()
@@ -31,29 +31,6 @@ export class BookChapterDto {
   sortOrder?: number;
 }
 
-export class BookReviewDto {
-  @IsOptional()
-  @IsString()
-  id?: string;
-
-  @IsString()
-  reviewerName!: string;
-
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(5)
-  rating!: number;
-
-  @IsOptional()
-  @IsString()
-  comment?: string;
-
-  @IsOptional()
-  @IsInt()
-  sortOrder?: number;
-}
-
 export class UpsertBookDto {
   @IsString()
   title!: string;
@@ -73,13 +50,6 @@ export class UpsertBookDto {
   @IsOptional()
   @IsString()
   authorPhotoUrl?: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  @Max(5)
-  rating?: number;
 
   @IsOptional()
   @IsString()
@@ -114,12 +84,6 @@ export class UpsertBookDto {
   @ValidateNested({ each: true })
   @Type(() => BookChapterDto)
   chapters?: BookChapterDto[];
-
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => BookReviewDto)
-  reviews?: BookReviewDto[];
 }
 
 export class CreateBookOrderDto {

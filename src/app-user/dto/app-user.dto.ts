@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { BookRegion, DonationType, PaymentMethod } from '@prisma/client';
 
 export class AppDonateDto {
@@ -58,6 +58,21 @@ export class AppBookOrderDto {
   city?: string;
 }
 
+export class AppRateBookDto {
+  @ApiProperty({ example: 5, minimum: 1, maximum: 5 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  rating: number;
+
+  @ApiPropertyOptional({ example: 'A powerful read.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+}
+
 export class AppDriverApplyDto {
   @ApiProperty({ example: 'Ram Bahadur' })
   @IsString()
@@ -74,6 +89,26 @@ export class AppDriverApplyDto {
   @ApiProperty({ example: 'BA 10 PA 1234' })
   @IsString()
   vehicleNumber: string;
+
+  @ApiPropertyOptional({ example: 'Pulsar 150' })
+  @IsOptional()
+  @IsString()
+  vehicleModel?: string;
+
+  @ApiPropertyOptional({ example: 'Black' })
+  @IsOptional()
+  @IsString()
+  vehicleColor?: string;
+
+  @ApiPropertyOptional({ example: '2022' })
+  @IsOptional()
+  @IsString()
+  vehicleYear?: string;
+
+  @ApiPropertyOptional({ example: 'INS-998877' })
+  @IsOptional()
+  @IsString()
+  insuranceNumber?: string;
 
   @ApiPropertyOptional({ example: 'Kathmandu' })
   @IsOptional()

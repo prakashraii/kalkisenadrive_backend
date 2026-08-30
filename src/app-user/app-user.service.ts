@@ -3,15 +3,23 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import { BooksService } from '../books/books.service';
+import { DriversService } from '../drivers/drivers.service';
 import { padId } from '../common/ids';
 import {
   AppBookOrderDto,
   AppDonateDto,
   AppDriverApplyDto,
   AppMembershipDto,
+  AppRateBookDto,
   WalletTopupDto,
 } from './dto/app-user.dto';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
+
+type UploadedFile = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+};
 
 @Injectable()
 export class AppUserService {
@@ -20,6 +28,7 @@ export class AppUserService {
     private readonly payments: PaymentsService,
     private readonly booksService: BooksService,
     private readonly config: ConfigService,
+    private readonly drivers: DriversService,
   ) {}
 
   async home() {
@@ -108,12 +117,16 @@ export class AppUserService {
     });
   }
 
-  listBooks(query: PaginationQueryDto) {
-    return this.booksService.listBooks(query);
+  listBooks(query: PaginationQueryDto, userId: string) {
+    return this.booksService.listBooks(query, userId);
   }
 
-  getBook(id: string) {
-    return this.booksService.getBook(id);
+  getBook(id: string, userId: string) {
+    return this.booksService.getBook(id, userId);
+  }
+
+  rateBook(userId: string, bookId: string, dto: AppRateBookDto) {
+    return this.booksService.rateBook(userId, bookId, dto);
   }
 
   orderBook(userId: string, dto: AppBookOrderDto) {
@@ -150,20 +163,48 @@ export class AppUserService {
     const user = await this.prisma.appUser.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
     if (!user.phone) throw new BadRequestException('Phone number is required to apply as a driver');
+
+    const existing = await this.prisma.driverRegistration.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existing?.status === 'APPROVED') {
+      throw new BadRequestException('You are already an approved driver');
+    }
+
+    const data = {
+      name: dto.name,
+      phone: user.phone,
+      email: user.email,
+      licenseNumber: dto.licenseNumber,
+      vehicleType: dto.vehicleType,
+      vehicleNumber: dto.vehicleNumber,
+      vehicleModel: dto.vehicleModel,
+      vehicleColor: dto.vehicleColor,
+      vehicleYear: dto.vehicleYear,
+      insuranceNumber: dto.insuranceNumber,
+      city: dto.city ?? user.city,
+      countryCode: user.countryCode,
+      status: 'PENDING' as const,
+      reviewedAt: null,
+    };
+
+    if (existing) {
+      return this.prisma.driverRegistration.update({
+        where: { id: existing.id },
+        data,
+        include: { documents: true },
+      });
+    }
+
     const count = await this.prisma.driverRegistration.count();
     return this.prisma.driverRegistration.create({
       data: {
+        ...data,
         publicId: padId('DR', 1001 + count),
         userId,
-        name: dto.name,
-        phone: user.phone,
-        email: user.email,
-        licenseNumber: dto.licenseNumber,
-        vehicleType: dto.vehicleType,
-        vehicleNumber: dto.vehicleNumber,
-        city: dto.city ?? user.city,
-        countryCode: user.countryCode,
       },
+      include: { documents: true },
     });
   }
 
@@ -173,6 +214,18 @@ export class AppUserService {
       orderBy: { createdAt: 'desc' },
       include: { documents: true },
     });
+  }
+
+  async uploadDriverDocument(userId: string, kind: string, file?: UploadedFile) {
+    const registration = await this.prisma.driverRegistration.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!registration) throw new NotFoundException('Driver registration not found');
+    if (registration.status === 'APPROVED') {
+      throw new BadRequestException('Approved registrations cannot be updated');
+    }
+    return this.drivers.uploadDocument(registration.id, kind, file);
   }
 
   videos() {
