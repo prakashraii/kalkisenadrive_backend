@@ -95,7 +95,7 @@ export class AppUserController {
   @ApiOperation({
     summary: 'Apply as a driver (KYC details)',
     description:
-      'Creates or updates the current user\'s pending application. Then upload KYC files to POST /app/driver-registrations/me/documents/{kind}.',
+      'Creates or updates the current user\'s pending application. Then upload KYC files to POST /app/driver-registrations/me/documents.',
   })
   @ApiBody({ type: AppDriverApplyDto })
   apply(@CurrentUser() user: { sub: string }, @Body() dto: AppDriverApplyDto) {
@@ -108,9 +108,12 @@ export class AppUserController {
     return this.app.myDriverRegistration(user.sub);
   }
 
-  @Post('driver-registrations/me/documents/:kind')
-  @ApiOperation({ summary: 'Upload a KYC document for my driver application' })
-  @ApiParam({ name: 'kind', enum: DriverDocumentKind })
+  @Post('driver-registrations/me/documents')
+  @ApiOperation({
+    summary: 'Upload a KYC document for my driver application',
+    description:
+      'Apply first via POST /app/driver-registrations. Repeat once per kind: PROFILE_PHOTO, CITIZENSHIP_FRONT, CITIZENSHIP_BACK, LICENSE_PHOTO, VEHICLE_FRONT, VEHICLE_BACK, VEHICLE_SIDE, VEHICLE_RC, DOC_CITIZENSHIP, DOC_LICENSE, DOC_BLUEBOOK, DOC_INSURANCE, DOC_PHOTO, DOC_ADDRESS, DOC_PAN, DOC_FITNESS.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: AppDriverDocumentUploadDto })
   @UseInterceptors(
@@ -120,6 +123,27 @@ export class AppUserController {
     }),
   )
   uploadDriverDocument(
+    @CurrentUser() user: { sub: string },
+    @Body() dto: AppDriverDocumentUploadDto,
+    @UploadedFile() file: { buffer: Buffer; originalname: string; mimetype: string },
+  ) {
+    return this.app.uploadDriverDocument(user.sub, dto.kind, file);
+  }
+
+  @Post('driver-registrations/me/documents/:kind')
+  @ApiOperation({ summary: 'Upload a KYC document (kind in URL)' })
+  @ApiParam({ name: 'kind', enum: DriverDocumentKind })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  uploadDriverDocumentByKind(
     @CurrentUser() user: { sub: string },
     @Param('kind') kind: string,
     @UploadedFile() file: { buffer: Buffer; originalname: string; mimetype: string },

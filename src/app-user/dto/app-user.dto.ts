@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
-import { BookRegion, DonationType, PaymentMethod } from '@prisma/client';
+import { BookRegion, DonationType, DriverDocumentKind, PaymentMethod } from '@prisma/client';
 
 export class AppDonateDto {
   @ApiProperty({ enum: DonationType, example: DonationType.DOCTOR })
@@ -126,6 +126,15 @@ export class AppDriverApplyDto {
 }
 
 export class AppDriverDocumentUploadDto {
+  @ApiProperty({
+    enum: DriverDocumentKind,
+    example: DriverDocumentKind.CITIZENSHIP_FRONT,
+    description:
+      'PROFILE_PHOTO, CITIZENSHIP_FRONT, CITIZENSHIP_BACK, LICENSE_PHOTO, VEHICLE_FRONT, VEHICLE_BACK, VEHICLE_SIDE, VEHICLE_RC, DOC_CITIZENSHIP, DOC_LICENSE, DOC_BLUEBOOK, DOC_INSURANCE, DOC_PHOTO, DOC_ADDRESS, DOC_PAN, DOC_FITNESS',
+  })
+  @IsEnum(DriverDocumentKind)
+  kind: DriverDocumentKind;
+
   @ApiProperty({ type: 'string', format: 'binary', description: 'Image or PDF, max 10MB' })
   file: unknown;
 }
