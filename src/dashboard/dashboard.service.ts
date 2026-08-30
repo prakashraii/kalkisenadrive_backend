@@ -5,16 +5,17 @@ import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagina
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function monthWindow() {
+function monthBounds() {
   const now = new Date();
-  const thisStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const lastStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return { thisStart, lastStart };
+  return {
+    thisStart: new Date(now.getFullYear(), now.getMonth(), 1),
+    lastStart: new Date(now.getFullYear(), now.getMonth() - 1, 1),
+  };
 }
 
-function trendPct(current: number, previous: number) {
+function pctChange(current: number, previous: number) {
   if (previous === 0) return current > 0 ? 100 : 0;
-  return Math.round(((current - previous) / previous) * 1000) / 10;
+  return Math.round(((current - previous) / previous) * 10) / 10;
 }
 
 @Injectable()
@@ -25,6 +26,7 @@ export class DashboardService {
   ) {}
 
   async summary() {
+    const { thisStart, lastStart } = monthBounds();
     const [
       totalDonation,
       bookSell,
@@ -38,7 +40,16 @@ export class DashboardService {
       dowryCents,
       insideCents,
       outsideCents,
-      overview,
+      donatedUsers,
+      memberCount,
+      donatedThis,
+      donatedLast,
+      membersThis,
+      membersLast,
+      clinicsThis,
+      clinicsLast,
+      driversThis,
+      driversLast,
     ] = await Promise.all([
       this.prisma.payment.aggregate({
         where: { purpose: 'DONATION', status: 'APPROVED' },
@@ -60,7 +71,16 @@ export class DashboardService {
       this.sumDonationType('DOWRY'),
       this.sumBookRegion('INSIDE_VALLEY'),
       this.sumBookRegion('OUTSIDE_VALLEY'),
-      this.overviewStats(),
+      this.uniqueUsers('donation'),
+      this.uniqueUsers('membership'),
+      this.uniqueUsers('donation', { gte: thisStart }),
+      this.uniqueUsers('donation', { gte: lastStart, lt: thisStart }),
+      this.uniqueUsers('membership', { gte: thisStart }),
+      this.uniqueUsers('membership', { gte: lastStart, lt: thisStart }),
+      this.prisma.clinic.count({ where: { deletedAt: null, createdAt: { gte: thisStart } } }),
+      this.prisma.clinic.count({ where: { deletedAt: null, createdAt: { gte: lastStart, lt: thisStart } } }),
+      this.prisma.driverRegistration.count({ where: { createdAt: { gte: thisStart } } }),
+      this.prisma.driverRegistration.count({ where: { createdAt: { gte: lastStart, lt: thisStart } } }),
     ]);
 
     const years = [new Date().getFullYear() - 2, new Date().getFullYear() - 1, new Date().getFullYear()];
@@ -82,8 +102,13 @@ export class DashboardService {
         outsideValleyBookSell: outsideCents,
         totalClinics,
         totalAppUsers,
+        donatedUsers,
+        memberCount,
+        donatedUsersTrend: pctChange(donatedThis, donatedLast),
+        memberCountTrend: pctChange(membersThis, membersLast),
+        clinicsTrend: pctChange(clinicsThis, clinicsLast),
+        driversTrend: pctChange(driversThis, driversLast),
       },
-      overview,
       donationAnalytics: { months: MONTHS, years, series: donationAnalytics },
       bookSellAnalytics: { months: MONTHS, years, series: bookSellAnalytics },
       membershipAnalytics: plans.map((p) => ({
@@ -92,48 +117,6 @@ export class DashboardService {
         count: p._count.memberships,
         value: p._count.memberships,
       })),
-    };
-  }
-
-  private async overviewStats() {
-    const { thisStart, lastStart } = monthWindow();
-
-    const period = (start: Date, end?: Date) =>
-      end ? { createdAt: { gte: start, lt: end } } : { createdAt: { gte: start } };
-
-    const [
-      donatedUsers,
-      donatedThis,
-      donatedLast,
-      members,
-      membersThis,
-      membersLast,
-      clinics,
-      clinicsThis,
-      clinicsLast,
-      drivers,
-      driversThis,
-      driversLast,
-    ] = await Promise.all([
-      this.prisma.donation.count(),
-      this.prisma.donation.count({ where: period(thisStart) }),
-      this.prisma.donation.count({ where: period(lastStart, thisStart) }),
-      this.prisma.membership.count(),
-      this.prisma.membership.count({ where: period(thisStart) }),
-      this.prisma.membership.count({ where: period(lastStart, thisStart) }),
-      this.prisma.clinic.count({ where: { deletedAt: null } }),
-      this.prisma.clinic.count({ where: { deletedAt: null, ...period(thisStart) } }),
-      this.prisma.clinic.count({ where: { deletedAt: null, ...period(lastStart, thisStart) } }),
-      this.prisma.driverRegistration.count(),
-      this.prisma.driverRegistration.count({ where: period(thisStart) }),
-      this.prisma.driverRegistration.count({ where: period(lastStart, thisStart) }),
-    ]);
-
-    return {
-      donatedUsers: { value: donatedUsers, trendPct: trendPct(donatedThis, donatedLast) },
-      members: { value: members, trendPct: trendPct(membersThis, membersLast) },
-      clinics: { value: clinics, trendPct: trendPct(clinicsThis, clinicsLast) },
-      drivers: { value: drivers, trendPct: trendPct(driversThis, driversLast) },
     };
   }
 
@@ -192,6 +175,14 @@ export class DashboardService {
       }),
       meta: paginateMeta(total, page, limit),
     };
+  }
+
+  private async uniqueUsers(model: 'donation' | 'membership', createdAt?: { gte?: Date; lt?: Date }) {
+    const where = createdAt ? { createdAt } : undefined;
+    if (model === 'donation') {
+      return (await this.prisma.donation.groupBy({ by: ['userId'], where })).length;
+    }
+    return (await this.prisma.membership.groupBy({ by: ['userId'], where })).length;
   }
 
   private async sumDonationType(type: 'DOCTOR' | 'DOWRY' | 'GENERAL') {

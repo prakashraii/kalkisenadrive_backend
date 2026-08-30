@@ -116,7 +116,7 @@ export class BooksService {
       }),
     ]);
     return {
-      data: rows.map((o, i) => this.presentOrder(o, skip + i + 1)),
+      data: rows.map((o, i) => ({ sn: skip + i + 1, ...this.toOrderRow(o) })),
       meta: paginateMeta(total, page, limit),
     };
   }
@@ -127,7 +127,7 @@ export class BooksService {
       include: { user: true, payment: true, items: true },
     });
     if (!order) throw new NotFoundException('Order not found');
-    return this.presentOrder(order);
+    return this.toOrderRow(order);
   }
 
   async createOrder(dto: CreateBookOrderDto) {
@@ -190,25 +190,21 @@ export class BooksService {
     return this.prisma.bookOrder.update({ where: { id }, data: { status: dto.status } });
   }
 
-  private presentOrder(
-    o: {
-      id: string;
-      publicId: string;
-      region: string;
-      city: string | null;
-      countryCode: string;
-      status: string;
-      userId: string;
-      membershipGrantedAt: Date | null;
-      createdAt: Date;
-      user: { name: string; memberCode: string; email?: string | null; phone?: string | null };
-      payment: { publicId: string; amountCents: number; method: string; status: string };
-      items: { titleSnapshot: string; qty: number }[];
-    },
-    sn = 1,
-  ) {
+  private toOrderRow(o: {
+    id: string
+    publicId: string
+    region: string
+    city: string | null
+    countryCode: string
+    status: string
+    userId: string
+    membershipGrantedAt: Date | null
+    createdAt: Date
+    user: { name: string; memberCode: string; email: string | null; phone: string | null }
+    payment: { publicId: string; amountCents: number; method: string; status: string }
+    items: { titleSnapshot: string; qty: number }[]
+  }) {
     return {
-      sn,
       id: o.id,
       publicId: o.publicId,
       region: o.region,
