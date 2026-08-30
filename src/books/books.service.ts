@@ -14,12 +14,42 @@ const bookInclude = {
   },
 };
 
-type BookWithRelations = Prisma.BookGetPayload<{
-  include: {
-    chapters: true;
-    reviews: { include: { user: { select: { id: true; name: true; avatarUrl: true } } } };
-  };
-}>;
+type BookReviewWithUser = {
+  id: string;
+  bookId: string;
+  userId: string;
+  reviewerName: string;
+  rating: number;
+  comment: string | null;
+  createdAt: Date;
+  user?: { id: string; name: string; avatarUrl: string | null } | null;
+};
+
+type BookReviewClient = {
+  upsert: (args: {
+    where: { bookId_userId: { bookId: string; userId: string } };
+    create: {
+      bookId: string;
+      userId: string;
+      reviewerName: string;
+      rating: number;
+      comment?: string;
+    };
+    update: {
+      rating: number;
+      reviewerName: string;
+      comment?: string;
+    };
+  }) => Promise<unknown>;
+  aggregate: (args: {
+    where: { bookId: string };
+    _avg: { rating: true };
+  }) => Promise<{ _avg: { rating: number | null } }>;
+};
+
+function bookReviewClient(tx: object): BookReviewClient {
+  return (tx as { bookReview: BookReviewClient }).bookReview;
+}
 
 @Injectable()
 export class BooksService {
@@ -196,7 +226,8 @@ export class BooksService {
     if (!user) throw new NotFoundException('User not found');
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.bookReview.upsert({
+      const bookReview = bookReviewClient(tx);
+      await bookReview.upsert({
         where: { bookId_userId: { bookId, userId } },
         create: {
           bookId,
@@ -211,7 +242,7 @@ export class BooksService {
           ...(dto.comment !== undefined ? { comment: dto.comment } : {}),
         },
       });
-      const agg = await tx.bookReview.aggregate({
+      const agg = await bookReview.aggregate({
         where: { bookId },
         _avg: { rating: true },
       });
@@ -288,8 +319,11 @@ export class BooksService {
     }));
   }
 
-  private withBookExtras(book: BookWithRelations, userId?: string) {
-    const reviews = book.reviews ?? [];
+  private withBookExtras<T extends { rating?: number; reviews?: BookReviewWithUser[] }>(
+    book: T,
+    userId?: string,
+  ) {
+    const reviews: BookReviewWithUser[] = book.reviews ?? [];
     const ratingAvg = reviews.length
       ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10
       : (book.rating ?? 0);
