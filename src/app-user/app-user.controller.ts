@@ -55,6 +55,11 @@ export class AppUserController {
     return this.app.listBooks(query);
   }
 
+  @Get('books/:id')
+  book(@Param('id') id: string) {
+    return this.app.getBook(id);
+  }
+
   @Post('book-orders')
   @ApiBody({ type: AppBookOrderDto })
   orderBook(@CurrentUser() user: { sub: string }, @Body() dto: AppBookOrderDto) {

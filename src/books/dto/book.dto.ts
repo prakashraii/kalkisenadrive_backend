@@ -1,6 +1,6 @@
 import { BookOfferKind, BookRegion, BookStatus, BookType, PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsIn, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 
 export class BookChapterDto {
   @IsOptional()
@@ -9,10 +9,10 @@ export class BookChapterDto {
 
   @IsInt()
   @Min(1)
-  chapterNo: number;
+  chapterNo!: number;
 
   @IsString()
-  title: string;
+  title!: string;
 
   @IsOptional()
   @IsString()
@@ -31,21 +31,55 @@ export class BookChapterDto {
   sortOrder?: number;
 }
 
-export class UpsertBookDto {
+export class BookReviewDto {
+  @IsOptional()
   @IsString()
-  title: string;
+  id?: string;
 
   @IsString()
-  author: string;
+  reviewerName!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  rating!: number;
+
+  @IsOptional()
+  @IsString()
+  comment?: string;
+
+  @IsOptional()
+  @IsInt()
+  sortOrder?: number;
+}
+
+export class UpsertBookDto {
+  @IsString()
+  title!: string;
+
+  @IsString()
+  author!: string;
 
   @IsInt()
   @Min(0)
-  priceCents: number;
+  priceCents!: number;
 
   @IsOptional()
   @IsInt()
   @Min(0)
   stock?: number;
+
+  @IsOptional()
+  @IsString()
+  authorPhotoUrl?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(5)
+  rating?: number;
 
   @IsOptional()
   @IsString()
@@ -80,24 +114,30 @@ export class UpsertBookDto {
   @ValidateNested({ each: true })
   @Type(() => BookChapterDto)
   chapters?: BookChapterDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => BookReviewDto)
+  reviews?: BookReviewDto[];
 }
 
 export class CreateBookOrderDto {
   @IsString()
-  userId: string;
+  userId!: string;
 
   @IsString()
-  bookId: string;
+  bookId!: string;
 
   @IsInt()
   @Min(1)
-  qty: number;
+  qty!: number;
 
   @IsEnum(BookRegion)
-  region: BookRegion;
+  region!: BookRegion;
 
   @IsEnum(PaymentMethod)
-  method: PaymentMethod;
+  method!: PaymentMethod;
 
   @IsOptional()
   @IsString()
@@ -110,5 +150,5 @@ export class CreateBookOrderDto {
 
 export class UpdateBookOrderDto {
   @IsIn(['PENDING', 'APPROVED', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
-  status: 'PENDING' | 'APPROVED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  status!: 'PENDING' | 'APPROVED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
 }

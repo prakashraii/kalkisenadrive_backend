@@ -458,23 +458,26 @@ model DriverDocument {
 }
 
 model Book {
-  id           String          @id @default(cuid())
-  title        String
-  author       String
-  coverUrl     String?
-  priceCents   Int
-  stock        Int             @default(0)
-  type         BookType        @default(PHYSICAL)
-  description  String?         @db.Text
-  shortDetails String?         @db.Text
-  language     String          @default("en")
-  status       BookStatus      @default(AVAILABLE)
-  offerKind    BookOfferKind   @default(NONE)
-  deletedAt    DateTime?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  chapters     BookChapter[]
-  orderItems   BookOrderItem[]
+  id             String          @id @default(cuid())
+  title          String
+  author         String
+  authorPhotoUrl String?
+  coverUrl       String?
+  priceCents     Int
+  stock          Int             @default(0)
+  type           BookType        @default(PHYSICAL)
+  description    String?         @db.Text
+  shortDetails   String?         @db.Text
+  language       String          @default("en")
+  status         BookStatus      @default(AVAILABLE)
+  offerKind      BookOfferKind   @default(NONE)
+  rating         Float           @default(0)
+  deletedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  chapters       BookChapter[]
+  reviews        BookReview[]
+  orderItems     BookOrderItem[]
 
   @@index([status])
   @@index([type])
@@ -495,6 +498,20 @@ model BookChapter {
   updatedAt  DateTime @updatedAt
 
   @@unique([bookId, chapterNo])
+  @@index([bookId])
+}
+
+model BookReview {
+  id           String   @id @default(cuid())
+  bookId       String
+  book         Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  reviewerName String
+  rating       Int
+  comment      String?  @db.Text
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
   @@index([bookId])
 }
 

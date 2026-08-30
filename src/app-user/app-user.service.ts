@@ -112,6 +112,10 @@ export class AppUserService {
     return this.booksService.listBooks(query);
   }
 
+  getBook(id: string) {
+    return this.booksService.getBook(id);
+  }
+
   orderBook(userId: string, dto: AppBookOrderDto) {
     return this.booksService.createOrder({ ...dto, userId, countryCode: 'NP' });
   }

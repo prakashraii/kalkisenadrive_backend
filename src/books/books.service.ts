@@ -4,9 +4,17 @@ import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagina
 import { dateRange, padId } from '../common/ids';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { BookChapterDto, CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
+import { BookChapterDto, BookReviewDto, CreateBookOrderDto, UpdateBookOrderDto, UpsertBookDto } from './dto/book.dto';
 
-const chapterInclude = { chapters: { orderBy: [{ sortOrder: 'asc' as const }, { chapterNo: 'asc' as const }] } };
+const bookInclude = {
+  chapters: { orderBy: [{ sortOrder: 'asc' as const }, { chapterNo: 'asc' as const }] },
+  reviews: { orderBy: [{ sortOrder: 'asc' as const }, { createdAt: 'desc' as const }] },
+};
+
+type BookWithRelations = Prisma.BookGetPayload<{ include: { chapters: true } }> & {
+  rating?: number;
+  reviews?: { rating: number }[];
+};
 
 @Injectable()
 export class BooksService {
@@ -32,11 +40,11 @@ export class BooksService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: chapterInclude,
+        include: bookInclude,
       }),
     ]);
     return {
-      data: rows.map((b, i) => ({ sn: skip + i + 1, membershipBonus: '2 year membership free', ...b })),
+      data: rows.map((b, i) => ({ sn: skip + i + 1, ...this.withBookExtras(b) })),
       meta: paginateMeta(total, page, limit),
     };
   }
@@ -44,30 +52,32 @@ export class BooksService {
   async getBook(id: string) {
     const book = await this.prisma.book.findFirst({
       where: { id, deletedAt: null },
-      include: chapterInclude,
+      include: bookInclude,
     });
     if (!book) throw new NotFoundException('Book not found');
-    return { ...book, membershipBonus: '2 year membership free' };
+    return this.withBookExtras(book);
   }
 
   createBook(dto: UpsertBookDto) {
-    const { chapters, ...rest } = dto;
+    const { chapters, reviews, ...rest } = dto;
     const status = rest.stock === 0 ? 'OUT_OF_STOCK' : (rest.status ?? 'AVAILABLE');
     return this.prisma.book.create({
       data: {
         ...rest,
+        rating: this.normalizedRating(rest.rating, reviews),
         status,
         chapters: chapters?.length ? { create: this.chapterCreates(chapters) } : undefined,
+        reviews: reviews?.length ? { create: this.reviewCreates(reviews) } : undefined,
       },
-      include: chapterInclude,
-    });
+      include: bookInclude,
+    }).then((book) => this.withBookExtras(book));
   }
 
   async updateBook(id: string, dto: UpsertBookDto) {
     await this.getBook(id);
-    const { chapters, ...rest } = dto;
+    const { chapters, reviews, ...rest } = dto;
     const status = rest.stock === 0 ? 'OUT_OF_STOCK' : rest.status;
-    return this.prisma.$transaction(async (tx) => {
+    const book = await this.prisma.$transaction(async (tx) => {
       if (chapters) {
         await tx.bookChapter.deleteMany({ where: { bookId: id } });
         if (chapters.length) {
@@ -76,12 +86,29 @@ export class BooksService {
           });
         }
       }
+      if (reviews) {
+        const reviewDb = (
+          tx as unknown as {
+            bookReview: {
+              deleteMany: (args: { where: { bookId: string } }) => Promise<unknown>
+              createMany: (args: { data: Array<Record<string, unknown>> }) => Promise<unknown>
+            }
+          }
+        ).bookReview;
+        await reviewDb.deleteMany({ where: { bookId: id } });
+        if (reviews.length) {
+          await reviewDb.createMany({
+            data: this.reviewCreates(reviews).map((r) => ({ ...r, bookId: id })),
+          });
+        }
+      }
       return tx.book.update({
         where: { id },
-        data: { ...rest, status },
-        include: chapterInclude,
+        data: { ...rest, rating: this.normalizedRating(rest.rating, reviews), status },
+        include: bookInclude,
       });
     });
+    return this.withBookExtras(book);
   }
 
   async removeBook(id: string) {
@@ -235,5 +262,35 @@ export class BooksService {
       language: c.language ?? 'en',
       sortOrder: c.sortOrder ?? i,
     }));
+  }
+
+  private reviewCreates(reviews: BookReviewDto[]) {
+    return reviews.map((r, i) => ({
+      reviewerName: r.reviewerName,
+      rating: r.rating,
+      comment: r.comment,
+      sortOrder: r.sortOrder ?? i,
+    }));
+  }
+
+  private normalizedRating(rating?: number, reviews?: BookReviewDto[]) {
+    if (reviews?.length && (rating === undefined || rating === 0)) {
+      const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
+      return Math.round(avg * 10) / 10;
+    }
+    return rating ?? 0;
+  }
+
+  private withBookExtras(book: BookWithRelations) {
+    const reviews = book.reviews ?? [];
+    const ratingAvg = reviews.length
+      ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10
+      : (book.rating ?? 0);
+    return {
+      ...book,
+      membershipBonus: '2 year membership free',
+      reviewCount: reviews.length,
+      ratingAvg,
+    };
   }
 }
