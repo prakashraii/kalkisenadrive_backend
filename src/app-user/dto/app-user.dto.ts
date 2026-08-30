@@ -139,6 +139,15 @@ export class AppDriverDocumentUploadDto {
   file: unknown;
 }
 
+export class AppDriverDocumentFileDto {
+  @ApiProperty({
+    type: 'string',
+    format: 'binary',
+    description: 'JPG, PNG, WebP, GIF or PDF, max 10MB',
+  })
+  file: unknown;
+}
+
 export class WalletTopupDto {
   @ApiProperty({ example: 50000, description: 'Amount in paisa. NPR 500 = 50000.' })
   @IsInt()

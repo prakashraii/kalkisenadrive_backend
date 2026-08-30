@@ -13,6 +13,7 @@ import {
   AppBookOrderDto,
   AppDonateDto,
   AppDriverApplyDto,
+  AppDriverDocumentFileDto,
   AppDriverDocumentUploadDto,
   AppMembershipDto,
   AppRateBookDto,
@@ -131,12 +132,19 @@ export class AppUserController {
   }
 
   @Post('driver-registrations/me/documents/:kind')
-  @ApiOperation({ summary: 'Upload a KYC document (kind in URL)' })
-  @ApiParam({ name: 'kind', enum: DriverDocumentKind })
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } },
+  @ApiOperation({
+    summary: 'Upload a KYC document (kind in URL)',
+    description:
+      'Type the kind in the path (e.g. CITIZENSHIP_FRONT), then choose a photo under Request body → file. Apply as a driver first.',
   })
+  @ApiParam({
+    name: 'kind',
+    enum: DriverDocumentKind,
+    example: DriverDocumentKind.CITIZENSHIP_FRONT,
+    description: 'e.g. CITIZENSHIP_FRONT, CITIZENSHIP_BACK, LICENSE_PHOTO',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ type: AppDriverDocumentFileDto })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
