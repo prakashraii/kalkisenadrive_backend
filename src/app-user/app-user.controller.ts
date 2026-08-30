@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { DriverDocumentKind } from '@prisma/client';
 import { memoryStorage } from 'multer';
 import { UserAuth } from '../common/decorators/auth.decorators';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -12,6 +13,7 @@ import {
   AppBookOrderDto,
   AppDonateDto,
   AppDriverApplyDto,
+  AppDriverDocumentUploadDto,
   AppMembershipDto,
   AppRateBookDto,
   WalletTopupDto,
@@ -90,18 +92,27 @@ export class AppUserController {
   }
 
   @Post('driver-registrations')
+  @ApiOperation({
+    summary: 'Apply as a driver (KYC details)',
+    description:
+      'Creates or updates the current user\'s pending application. Then upload KYC files to POST /app/driver-registrations/me/documents/{kind}.',
+  })
   @ApiBody({ type: AppDriverApplyDto })
   apply(@CurrentUser() user: { sub: string }, @Body() dto: AppDriverApplyDto) {
     return this.app.applyDriver(user.sub, dto);
   }
 
   @Get('driver-registrations/me')
+  @ApiOperation({ summary: 'Get my driver application and uploaded documents' })
   myDriver(@CurrentUser() user: { sub: string }) {
     return this.app.myDriverRegistration(user.sub);
   }
 
   @Post('driver-registrations/me/documents/:kind')
+  @ApiOperation({ summary: 'Upload a KYC document for my driver application' })
+  @ApiParam({ name: 'kind', enum: DriverDocumentKind })
   @ApiConsumes('multipart/form-data')
+  @ApiBody({ type: AppDriverDocumentUploadDto })
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),

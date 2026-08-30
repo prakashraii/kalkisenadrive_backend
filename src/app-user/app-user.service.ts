@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -162,7 +162,9 @@ export class AppUserService {
   async applyDriver(userId: string, dto: AppDriverApplyDto) {
     const user = await this.prisma.appUser.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
-    if (!user.phone) throw new BadRequestException('Phone number is required to apply as a driver');
+
+    const phone = dto.phone ?? user.phone;
+    if (!phone) throw new BadRequestException('Phone number is required to apply as a driver');
 
     const existing = await this.prisma.driverRegistration.findFirst({
       where: { userId },
@@ -172,9 +174,20 @@ export class AppUserService {
       throw new BadRequestException('You are already an approved driver');
     }
 
+    if (dto.phone && dto.phone !== user.phone) {
+      const taken = await this.prisma.appUser.findFirst({
+        where: { phone: dto.phone, id: { not: userId } },
+      });
+      if (taken) throw new ConflictException('Phone number is already in use');
+      await this.prisma.appUser.update({
+        where: { id: userId },
+        data: { phone: dto.phone },
+      });
+    }
+
     const data = {
       name: dto.name,
-      phone: user.phone,
+      phone,
       email: user.email,
       licenseNumber: dto.licenseNumber,
       vehicleType: dto.vehicleType,

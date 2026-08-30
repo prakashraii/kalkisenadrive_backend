@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { BookRegion, DonationType, PaymentMethod } from '@prisma/client';
 
 export class AppDonateDto {
@@ -78,6 +78,15 @@ export class AppDriverApplyDto {
   @IsString()
   name: string;
 
+  @ApiPropertyOptional({
+    example: '9840000000',
+    description: 'Required if the profile has no phone. 10-digit Nepal number.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9]{10}$/)
+  phone?: string;
+
   @ApiProperty({ example: 'NP-12345' })
   @IsString()
   licenseNumber: string;
@@ -114,6 +123,11 @@ export class AppDriverApplyDto {
   @IsOptional()
   @IsString()
   city?: string;
+}
+
+export class AppDriverDocumentUploadDto {
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Image or PDF, max 10MB' })
+  file: unknown;
 }
 
 export class WalletTopupDto {
