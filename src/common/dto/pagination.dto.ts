@@ -37,6 +37,11 @@ export class PaginationQueryDto {
   @IsOptional()
   @IsString()
   to?: string;
+
+  @ApiPropertyOptional({ example: 'DONATION' })
+  @IsOptional()
+  @IsString()
+  type?: string;
 }
 
 export function paginateMeta(total: number, page: number, limit: number) {

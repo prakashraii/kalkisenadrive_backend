@@ -5,6 +5,16 @@ import { extname, join } from 'path';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertPushDto } from './dto/notification.dto';
+import {
+  bookOrderRow,
+  donationRow,
+  isFeedType,
+  matchesSearch,
+  membershipRow,
+  pushRow,
+  sortAndPage,
+  type FeedRow,
+} from './notification-feed';
 
 type MemoryFile = {
   buffer: Buffer;
@@ -69,17 +79,55 @@ export class NotificationsService {
     const where: Prisma.AdminNotificationWhereInput = {
       OR: [{ adminId: null }, ...(adminId ? [{ adminId }] : [])],
     };
-    const [total, unread, rows] = await this.prisma.$transaction([
-      this.prisma.adminNotification.count({ where }),
-      this.prisma.adminNotification.count({ where: { ...where, readAt: null } }),
-      this.prisma.adminNotification.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-      }),
+    const unread = await this.prisma.adminNotification.count({ where: { ...where, readAt: null } });
+    const createdAt = query.from ? { gte: new Date(query.from) } : undefined;
+    const type = query.type?.toUpperCase();
+    const want = (value: string) => !type || (isFeedType(type) && type === value);
+
+    // ponytail: O(n) merge of 4 tables; switch to SQL UNION when this page is slow.
+    const [donations, memberships, orders, campaigns] = await Promise.all([
+      want('DONATION')
+        ? this.prisma.donation.findMany({
+            where: createdAt ? { createdAt } : undefined,
+            include: { user: true, payment: true },
+          })
+        : Promise.resolve([]),
+      want('MEMBERSHIP')
+        ? this.prisma.membership.findMany({
+            where: createdAt ? { createdAt } : undefined,
+            include: { user: true, plan: true, payment: true },
+          })
+        : Promise.resolve([]),
+      want('BOOK_PURCHASE')
+        ? this.prisma.bookOrder.findMany({
+            where: createdAt ? { createdAt } : undefined,
+            include: { user: true, payment: true, items: true },
+          })
+        : Promise.resolve([]),
+      want('PUSH')
+        ? this.prisma.pushCampaign.findMany({
+            where: createdAt ? { createdAt } : undefined,
+          })
+        : Promise.resolve([]),
     ]);
-    return { unread, data: rows, meta: paginateMeta(total, page, limit) };
+
+    const rows: FeedRow[] = [
+      ...donations.map(donationRow),
+      ...memberships.map(membershipRow),
+      ...orders.map(bookOrderRow),
+      ...campaigns.map(pushRow),
+    ];
+    const filtered = query.search ? rows.filter((row) => matchesSearch(row, query.search!)) : rows;
+    const paged = sortAndPage(filtered, page, limit);
+    return {
+      unread,
+      data: paged.rows.map((row, i) => ({
+        sn: skip + i + 1,
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+      })),
+      meta: paginateMeta(paged.total, page, limit),
+    };
   }
 
   async markRead(id: string) {
