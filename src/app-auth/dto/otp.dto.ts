@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional, IsString, Matches } from 'class-validator';
+import { IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { DevicePlatform, OtpPurpose } from '@prisma/client';
 
@@ -23,6 +23,7 @@ export class VerifyOtpDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(80)
   name?: string;
 
   @IsOptional()

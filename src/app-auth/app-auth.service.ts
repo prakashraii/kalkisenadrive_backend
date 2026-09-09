@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { OtpPurpose } from '@prisma/client';
+import { AppUser, OtpPurpose, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomBytes, randomInt } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -44,21 +44,26 @@ export class AppAuthService {
       throw new BadRequestException('Passwords do not match');
     }
 
-    const email = dto.email.toLowerCase();
+    const email = dto.email.trim().toLowerCase();
     const existingEmail = await this.prisma.appUser.findUnique({ where: { email } });
     if (existingEmail) throw new ConflictException('Email is already registered');
 
     const count = await this.prisma.appUser.count();
-    const user = await this.prisma.appUser.create({
-      data: {
-        publicId: String(10001 + count),
-        memberCode: padId('K', 1000 + count),
-        name: dto.name.trim(),
-        email,
-        passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
-        wallet: { create: { balanceCents: 0 } },
-      },
-    });
+    let user: AppUser;
+    try {
+      user = await this.prisma.appUser.create({
+        data: {
+          publicId: String(10001 + count),
+          memberCode: padId('K', 1000 + count),
+          name: dto.name.trim(),
+          email,
+          passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
+          wallet: { create: { balanceCents: 0 } },
+        },
+      });
+    } catch (err) {
+      this.rethrowUnique(err, 'Email is already registered');
+    }
 
     await this.issueAndSendOtp(user, OtpPurpose.EMAIL_VERIFY);
     const tokens = await this.auth.issueTokens('USER', user.id, user.phone);
@@ -252,15 +257,19 @@ export class AppAuthService {
     let user = await this.prisma.appUser.findUnique({ where: { phone: dto.phone } });
     if (!user) {
       const count = await this.prisma.appUser.count();
-      user = await this.prisma.appUser.create({
-        data: {
-          publicId: String(10001 + count),
-          memberCode: padId('K', 1000 + count),
-          name: dto.name?.trim() || `User ${dto.phone.slice(-4)}`,
-          phone: dto.phone,
-          wallet: { create: { balanceCents: 0 } },
-        },
-      });
+      try {
+        user = await this.prisma.appUser.create({
+          data: {
+            publicId: String(10001 + count),
+            memberCode: padId('K', 1000 + count),
+            name: dto.name?.trim() || `User ${dto.phone.slice(-4)}`,
+            phone: dto.phone,
+            wallet: { create: { balanceCents: 0 } },
+          },
+        });
+      } catch (err) {
+        this.rethrowUnique(err, 'Phone number is already in use');
+      }
     }
     await this.prisma.appUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     const tokens = await this.auth.issueTokens('USER', user.id, user.phone);
@@ -335,6 +344,13 @@ export class AppAuthService {
     }
 
     return this.publicUser(user);
+  }
+
+  private rethrowUnique(err: unknown, message: string): never {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      throw new ConflictException(message);
+    }
+    throw err;
   }
 
   private async issueAndSendOtp(

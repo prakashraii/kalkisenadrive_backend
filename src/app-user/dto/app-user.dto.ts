@@ -76,6 +76,7 @@ export class AppRateBookDto {
 export class AppDriverApplyDto {
   @ApiProperty({ example: 'Ram Bahadur' })
   @IsString()
+  @MaxLength(80)
   name: string;
 
   @ApiPropertyOptional({

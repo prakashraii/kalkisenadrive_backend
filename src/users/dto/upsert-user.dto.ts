@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEmail, IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { AccountStatus } from '@prisma/client';
 
 export class UpsertUserDto {
@@ -11,6 +11,7 @@ export class UpsertUserDto {
   email?: string;
 
   @IsString()
+  @Matches(/^[0-9]{10}$/)
   phone: string;
 
   @IsOptional()

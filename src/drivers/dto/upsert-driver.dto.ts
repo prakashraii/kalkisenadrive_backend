@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsEmail, IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { DriverRegStatus } from '@prisma/client';
 
 export class UpsertDriverDto {
@@ -7,9 +7,11 @@ export class UpsertDriverDto {
   userId?: string;
 
   @IsString()
+  @MaxLength(80)
   name: string;
 
   @IsString()
+  @Matches(/^[0-9]{10}$/)
   phone: string;
 
   @IsOptional()
