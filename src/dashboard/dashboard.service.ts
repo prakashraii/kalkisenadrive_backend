@@ -31,6 +31,7 @@ export class DashboardService {
       totalDonation,
       bookSell,
       totalBookOrders,
+      totalBookBuyers,
       totalDriverRegistrations,
       totalClinicMembers,
       totalClinics,
@@ -60,6 +61,9 @@ export class DashboardService {
         _sum: { amountCents: true },
       }),
       this.prisma.bookOrder.count(),
+      this.prisma.bookOrder
+        .groupBy({ by: ['userId'] })
+        .then((groups) => groups.length),
       this.prisma.driverRegistration.count(),
       this.prisma.clinicMember.count({ where: { status: 'ACTIVE' } }),
       this.prisma.clinic.count({ where: { deletedAt: null } }),
@@ -94,6 +98,7 @@ export class DashboardService {
         totalDonationCents: totalDonation._sum.amountCents ?? 0,
         bookSellAmountCents: bookSell._sum.amountCents ?? 0,
         totalBookOrders,
+        totalBookBuyers,
         totalDriverRegistrations,
         totalClinicMembers,
         doctorDonationCents: doctorCents,

@@ -74,20 +74,35 @@ export class DriversService {
   }
 
   async create(dto: UpsertDriverDto) {
+    const { memberCode, ...data } = dto;
+    const userId = await this.resolveUserId(memberCode, data.userId);
     const count = await this.prisma.driverRegistration.count();
     return this.prisma.driverRegistration.create({
-      data: { ...dto, publicId: padId('DR', 1001 + count) },
+      data: { ...data, userId, publicId: padId('DR', 1001 + count) },
       include: { user: true, documents: true },
     });
   }
 
   async update(id: string, dto: UpsertDriverDto) {
     await this.get(id);
+    const { memberCode, ...data } = dto;
+    const userId = await this.resolveUserId(memberCode, data.userId);
     return this.prisma.driverRegistration.update({
       where: { id },
-      data: dto,
+      data: userId !== undefined ? { ...data, userId } : data,
       include: { user: true, documents: true },
     });
+  }
+
+  private async resolveUserId(memberCode?: string, userId?: string) {
+    const code = memberCode?.trim();
+    if (!code) return userId;
+    const user = await this.prisma.appUser.findFirst({
+      where: { memberCode: { equals: code, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (!user) throw new BadRequestException('Member ID not found');
+    return user.id;
   }
 
   async review(id: string, status: 'APPROVED' | 'REJECTED') {

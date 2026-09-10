@@ -18,6 +18,11 @@ export class UpsertDriverDto {
   @IsEmail()
   email?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  memberCode?: string;
+
   @IsString()
   licenseNumber: string;
 

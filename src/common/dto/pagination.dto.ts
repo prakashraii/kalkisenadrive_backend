@@ -42,6 +42,11 @@ export class PaginationQueryDto {
   @IsOptional()
   @IsString()
   type?: string;
+
+  @ApiPropertyOptional({ example: 'buyers', description: 'Filter users who have placed book orders' })
+  @IsOptional()
+  @IsString()
+  segment?: string;
 }
 
 export function paginateMeta(total: number, page: number, limit: number) {

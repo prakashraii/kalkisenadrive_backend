@@ -23,6 +23,7 @@ export class UsersService {
     }
     if (query.status && query.status in AccountStatus) where.status = query.status as AccountStatus;
     if (query.country) where.countryCode = query.country;
+    if (query.segment === 'buyers') where.bookOrders = { some: {} };
     const createdAt = dateRange(query.from, query.to);
     if (createdAt) where.createdAt = createdAt;
     const [total, rows] = await this.prisma.$transaction([
