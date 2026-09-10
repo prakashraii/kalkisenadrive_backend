@@ -1,5 +1,6 @@
 import { IsEmail, IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { DriverRegStatus } from '@prisma/client';
+import { NEPAL_VEHICLE_NUMBER_MESSAGE, NEPAL_VEHICLE_NUMBER_REGEX } from '../../common/validation';
 
 export class UpsertDriverDto {
   @IsOptional()
@@ -30,6 +31,7 @@ export class UpsertDriverDto {
   vehicleType: string;
 
   @IsString()
+  @Matches(NEPAL_VEHICLE_NUMBER_REGEX, { message: NEPAL_VEHICLE_NUMBER_MESSAGE })
   vehicleNumber: string;
 
   @IsOptional()

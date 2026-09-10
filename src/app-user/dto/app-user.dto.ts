@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { BookRegion, DonationType, DriverDocumentKind, PaymentMethod } from '@prisma/client';
+import { NEPAL_VEHICLE_NUMBER_MESSAGE, NEPAL_VEHICLE_NUMBER_REGEX } from '../../common/validation';
 
 export class AppDonateDto {
   @ApiProperty({ enum: DonationType, example: DonationType.DOCTOR })
@@ -98,6 +99,7 @@ export class AppDriverApplyDto {
 
   @ApiProperty({ example: 'BA 10 PA 1234' })
   @IsString()
+  @Matches(NEPAL_VEHICLE_NUMBER_REGEX, { message: NEPAL_VEHICLE_NUMBER_MESSAGE })
   vehicleNumber: string;
 
   @ApiPropertyOptional({ example: 'Pulsar 150' })
