@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PaymentMethod, PaymentPurpose, PaymentStatus, Prisma } from '@prisma/client';
 import { paginateMeta } from '../common/dto/pagination.dto';
-import { padId } from '../common/ids';
+import { dateRange, padId } from '../common/ids';
 import { grantBookOrderBonus } from '../memberships/book-bonus';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentQueryDto, UpsertBankAccountDto, UpsertWalletAccountDto } from './dto/payment.dto';
@@ -48,13 +48,24 @@ export class PaymentsService {
     const where: Prisma.PaymentWhereInput = {};
     if (query.status) where.status = query.status;
     if (query.purpose) where.purpose = query.purpose;
-    if (query.method) where.method = query.method;
+    if (query.method === 'WALLET') {
+      where.method = 'WALLET';
+    } else if (query.method === 'BANK') {
+      where.method = { in: ['BANK', 'ESEWA', 'KHALTI'] };
+    } else if (query.method) {
+      where.method = query.method;
+    }
     if (query.userId) where.userId = query.userId;
+    if (query.country) where.user = { countryCode: query.country };
+    const createdAt = dateRange(query.from, query.to);
+    if (createdAt) where.createdAt = createdAt;
     if (query.search) {
       where.OR = [
         { publicId: { contains: query.search, mode: 'insensitive' } },
+        { user: { publicId: { contains: query.search, mode: 'insensitive' } } },
         { user: { name: { contains: query.search, mode: 'insensitive' } } },
         { user: { phone: { contains: query.search } } },
+        { user: { email: { contains: query.search, mode: 'insensitive' } } },
         { user: { memberCode: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
