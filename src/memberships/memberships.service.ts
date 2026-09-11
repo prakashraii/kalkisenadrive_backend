@@ -40,12 +40,15 @@ export class MembershipsService {
     const createdAt = dateRange(query.from, query.to);
     if (createdAt) where.createdAt = createdAt;
     if (query.search) {
+      const q = query.search;
       where.OR = [
-        { user: { name: { contains: query.search, mode: 'insensitive' } } },
-        { user: { memberCode: { contains: query.search, mode: 'insensitive' } } },
-        { user: { phone: { contains: query.search } } },
-        { payment: { publicId: { contains: query.search, mode: 'insensitive' } } },
-        { plan: { name: { contains: query.search, mode: 'insensitive' } } },
+        { user: { name: { contains: q, mode: 'insensitive' } } },
+        { user: { memberCode: { contains: q, mode: 'insensitive' } } },
+        { user: { phone: { contains: q } } },
+        { user: { email: { contains: q, mode: 'insensitive' } } },
+        { user: { city: { contains: q, mode: 'insensitive' } } },
+        { payment: { publicId: { contains: q, mode: 'insensitive' } } },
+        { plan: { name: { contains: q, mode: 'insensitive' } } },
       ];
     }
     const [total, rows] = await this.prisma.$transaction([

@@ -13,12 +13,14 @@ export class UsersService {
     const { page, limit, skip } = skipTake(query);
     const where: Prisma.AppUserWhereInput = {};
     if (query.search) {
+      const q = query.search;
       where.OR = [
-        { name: { contains: query.search, mode: 'insensitive' } },
-        { publicId: { contains: query.search } },
-        { memberCode: { contains: query.search, mode: 'insensitive' } },
-        { phone: { contains: query.search } },
-        { email: { contains: query.search, mode: 'insensitive' } },
+        { name: { contains: q, mode: 'insensitive' } },
+        { publicId: { contains: q, mode: 'insensitive' } },
+        { memberCode: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
       ];
     }
     if (query.status && query.status in AccountStatus) where.status = query.status as AccountStatus;

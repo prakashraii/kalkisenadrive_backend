@@ -36,12 +36,15 @@ export class DriversService {
     const createdAt = dateRange(query.from, query.to);
     if (createdAt) where.createdAt = createdAt;
     if (query.search) {
+      const q = query.search;
       where.OR = [
-        { name: { contains: query.search, mode: 'insensitive' } },
-        { phone: { contains: query.search } },
-        { publicId: { contains: query.search, mode: 'insensitive' } },
-        { vehicleNumber: { contains: query.search, mode: 'insensitive' } },
-        { email: { contains: query.search, mode: 'insensitive' } },
+        { name: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q } },
+        { publicId: { contains: q, mode: 'insensitive' } },
+        { vehicleNumber: { contains: q, mode: 'insensitive' } },
+        { licenseNumber: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
       ];
     }
     const [total, rows] = await this.prisma.$transaction([
