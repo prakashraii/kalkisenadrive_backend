@@ -1,5 +1,6 @@
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { PaymentMethod } from '@prisma/client';
+import { PG_INT_MAX } from '../../common/validation';
 
 export class UpsertPlanDto {
   @IsString()
@@ -10,6 +11,7 @@ export class UpsertPlanDto {
 
   @IsInt()
   @Min(0)
+  @Max(PG_INT_MAX, { message: 'Price is too large' })
   priceCents: number;
 
   @IsInt()

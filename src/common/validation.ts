@@ -4,3 +4,6 @@ export const NEPAL_VEHICLE_NUMBER_REGEX =
 
 export const NEPAL_VEHICLE_NUMBER_MESSAGE =
   'Enter a valid Nepal vehicle number (e.g. BA 10 PA 1234)';
+
+/** Prisma `Int` / PostgreSQL INTEGER max (signed 32-bit). */
+export const PG_INT_MAX = 2_147_483_647;

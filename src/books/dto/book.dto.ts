@@ -1,6 +1,7 @@
 import { BookOfferKind, BookRegion, BookStatus, BookType, PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsIn, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { PG_INT_MAX } from '../../common/validation';
 
 export class BookChapterDto {
   @IsOptional()
@@ -40,11 +41,13 @@ export class UpsertBookDto {
 
   @IsInt()
   @Min(0)
+  @Max(PG_INT_MAX, { message: 'Price is too large' })
   priceCents!: number;
 
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(PG_INT_MAX, { message: 'Stock is too large' })
   stock?: number;
 
   @IsOptional()
