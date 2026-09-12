@@ -1,14 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { PushAudience } from '@prisma/client';
 
 export class UpsertPushDto {
   @ApiProperty({ example: 'Emergency drill tonight' })
   @IsString()
+  @IsNotEmpty({ message: 'Title is required' })
   title: string;
 
   @ApiProperty({ example: 'Please stay alert and keep your phone nearby.' })
   @IsString()
+  @IsNotEmpty({ message: 'Message is required' })
   body: string;
 
   @ApiPropertyOptional({ enum: PushAudience, example: PushAudience.ALL })
