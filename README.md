@@ -6,7 +6,7 @@ NestJS + Prisma + PostgreSQL admin and mobile API for the Kalki Sena Drive dashb
 
 - NestJS 11, Prisma 6, PostgreSQL 16, Redis 7
 - Admin JWT (httpOnly cookie + Bearer)
-- App OTP login for future mobile clients
+- App email, OTP, and Google (Firebase) login for the mobile client
 
 ## Local setup
 

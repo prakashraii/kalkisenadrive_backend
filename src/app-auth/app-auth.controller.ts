@@ -7,6 +7,7 @@ import { AppAuthService } from './app-auth.service';
 import { DeviceTokenDto, RequestOtpDto, VerifyOtpDto } from './dto/otp.dto';
 import { RegisterDto } from './dto/register.dto';
 import { AppLoginDto } from './dto/login.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
@@ -30,6 +31,13 @@ export class AppAuthController {
   @ApiOperation({ summary: 'Login with email and password' })
   login(@Body() dto: AppLoginDto) {
     return this.auth.login(dto);
+  }
+
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Login or register with a Firebase Google ID token' })
+  google(@Body() dto: GoogleLoginDto) {
+    return this.auth.googleLogin(dto);
   }
 
   @Post('forgot-password')

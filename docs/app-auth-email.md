@@ -29,6 +29,8 @@ Resend signup OTP: `POST /resend-otp` with `purpose: "EMAIL_VERIFY"`.
 
 `POST /login` with email + password. Unverified email can still log in; check `user.emailVerified`.
 
+Google: see [app-auth-google.md](./app-auth-google.md) (`POST /google` with a Firebase ID token).
+
 ### Reset password
 
 1. `POST /forgot-password`

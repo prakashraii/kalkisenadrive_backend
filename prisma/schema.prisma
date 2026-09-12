@@ -176,6 +176,7 @@ model AppUser {
   name                String
   email               String?               @unique
   phone               String?               @unique
+  firebaseUid         String?               @unique
   passwordHash        String?
   avatarUrl           String?
   countryCode         String                @default("NP")

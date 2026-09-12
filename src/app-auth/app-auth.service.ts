@@ -12,9 +12,11 @@ import { randomBytes, randomInt } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { MailService } from '../mail/mail.service';
+import { FirebaseService } from '../firebase/firebase.service';
 import { DeviceTokenDto, RequestOtpDto, VerifyOtpDto } from './dto/otp.dto';
 import { RegisterDto } from './dto/register.dto';
 import { AppLoginDto } from './dto/login.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResendOtpDto } from './dto/resend-otp.dto';
 import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
@@ -37,6 +39,7 @@ export class AppAuthService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly mail: MailService,
+    private readonly firebase: FirebaseService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -94,6 +97,77 @@ export class AppAuthService {
       user: this.publicUser(user),
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
+    };
+  }
+
+  async googleLogin(dto: GoogleLoginDto) {
+    const decoded = await this.firebase.verifyGoogleIdToken(dto.idToken);
+    const email = decoded.email?.trim().toLowerCase();
+    if (!email) throw new BadRequestException('Google account has no email');
+
+    const firebaseUid = decoded.uid;
+    const name = decoded.name?.trim() || email.split('@')[0];
+    const avatarUrl = decoded.picture ?? null;
+    const emailVerifiedAt = decoded.email_verified ? new Date() : null;
+
+    let user =
+      (await this.prisma.appUser.findUnique({ where: { firebaseUid } })) ??
+      (await this.prisma.appUser.findUnique({ where: { email } }));
+    let isNewUser = false;
+
+    if (user) {
+      if (user.status !== 'ACTIVE') throw new UnauthorizedException('Account disabled');
+      if (user.firebaseUid && user.firebaseUid !== firebaseUid) {
+        throw new ConflictException('Email is already linked to another account');
+      }
+      user = await this.prisma.appUser.update({
+        where: { id: user.id },
+        data: {
+          firebaseUid,
+          lastLoginAt: new Date(),
+          emailVerifiedAt: user.emailVerifiedAt ?? emailVerifiedAt,
+          avatarUrl: user.avatarUrl || avatarUrl,
+          email: user.email ?? email,
+        },
+      });
+    } else {
+      const count = await this.prisma.appUser.count();
+      try {
+        user = await this.prisma.appUser.create({
+          data: {
+            publicId: String(10001 + count),
+            memberCode: padId('K', 1000 + count),
+            name,
+            email,
+            firebaseUid,
+            avatarUrl,
+            emailVerifiedAt,
+            lastLoginAt: new Date(),
+            wallet: { create: { balanceCents: 0 } },
+          },
+        });
+        isNewUser = true;
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          user =
+            (await this.prisma.appUser.findUnique({ where: { firebaseUid } })) ??
+            (await this.prisma.appUser.findUnique({ where: { email } }));
+          if (!user) this.rethrowUnique(err, 'Email is already registered');
+          if (user.status !== 'ACTIVE') throw new UnauthorizedException('Account disabled');
+        } else {
+          this.rethrowUnique(err, 'Email is already registered');
+        }
+      }
+    }
+
+    if (!user) throw new UnauthorizedException('Google sign-in failed');
+
+    const tokens = await this.auth.issueTokens('USER', user.id, user.phone);
+    return {
+      user: this.publicUser(user),
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      isNewUser,
     };
   }
 
