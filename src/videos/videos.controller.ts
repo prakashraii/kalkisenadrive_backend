@@ -15,7 +15,7 @@ import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 import { AdminAuth } from '../common/decorators/auth.decorators';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
-import { UploadVideoDto, UpsertVideoDto } from './dto/video.dto';
+import { UpdateVideoDto, UploadVideoDto, UpsertVideoDto } from './dto/video.dto';
 import { VideosService } from './videos.service';
 
 type MemoryFile = {
@@ -78,7 +78,7 @@ export class VideosController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpsertVideoDto) {
+  update(@Param('id') id: string, @Body() dto: UpdateVideoDto) {
     return this.videos.update(id, dto);
   }
 

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'fs/promises';
 import { extname, join } from 'path';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { UploadVideoDto, UpsertVideoDto } from './dto/video.dto';
+import { UpdateVideoDto, UploadVideoDto, UpsertVideoDto } from './dto/video.dto';
 
 type MemoryFile = {
   buffer: Buffer;
@@ -59,20 +59,41 @@ export class VideosService {
 
   create(dto: UpsertVideoDto) {
     return this.prisma.$transaction(async (tx) => {
-      if (dto.isFeatured) {
+      if (dto.isFeatured === true) {
         await tx.video.updateMany({ data: { isFeatured: false } });
       }
-      return tx.video.create({ data: dto });
+      return tx.video.create({
+        data: {
+          title: dto.title,
+          description: dto.description,
+          sourceUrl: dto.sourceUrl,
+          thumbnailUrl: dto.thumbnailUrl,
+          published: dto.published === true,
+          isFeatured: dto.isFeatured === true,
+          sortOrder: dto.sortOrder ?? 0,
+        },
+      });
     });
   }
 
-  async update(id: string, dto: UpsertVideoDto) {
+  async update(id: string, dto: UpdateVideoDto) {
     await this.get(id);
     return this.prisma.$transaction(async (tx) => {
-      if (dto.isFeatured) {
+      if (dto.isFeatured === true) {
         await tx.video.updateMany({ where: { id: { not: id } }, data: { isFeatured: false } });
       }
-      return tx.video.update({ where: { id }, data: dto });
+      return tx.video.update({
+        where: { id },
+        data: {
+          ...(dto.title !== undefined && { title: dto.title }),
+          ...(dto.description !== undefined && { description: dto.description }),
+          ...(dto.sourceUrl !== undefined && { sourceUrl: dto.sourceUrl }),
+          ...(dto.thumbnailUrl !== undefined && { thumbnailUrl: dto.thumbnailUrl }),
+          ...(dto.published !== undefined && { published: dto.published === true }),
+          ...(dto.isFeatured !== undefined && { isFeatured: dto.isFeatured === true }),
+          ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
+        },
+      });
     });
   }
 
@@ -90,8 +111,8 @@ export class VideosService {
         description: dto.description,
         sourceUrl: 'pending',
         thumbnailUrl: dto.thumbnailUrl,
-        published: dto.published ?? false,
-        isFeatured: dto.isFeatured ?? false,
+        published: dto.published === true,
+        isFeatured: dto.isFeatured === true,
         sortOrder: dto.sortOrder ?? 0,
       },
     });
@@ -116,9 +137,9 @@ export class VideosService {
     const data: Prisma.VideoUpdateInput = {
       title: dto.title,
       description: dto.description,
-      published: dto.published,
-      sortOrder: dto.sortOrder,
-      isFeatured: dto.isFeatured,
+      ...(dto.published !== undefined && { published: dto.published === true }),
+      ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
+      ...(dto.isFeatured !== undefined && { isFeatured: dto.isFeatured === true }),
     };
     if (dto.thumbnailUrl !== undefined) data.thumbnailUrl = dto.thumbnailUrl;
     if (file?.buffer?.length) data.sourceUrl = await this.saveVideo(id, file);
