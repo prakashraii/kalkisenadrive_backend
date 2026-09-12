@@ -159,11 +159,6 @@ export class AppUserController {
     return this.app.uploadDriverDocument(user.sub, kind, file);
   }
 
-  @Get('videos')
-  videos() {
-    return this.app.videos();
-  }
-
   @Get('payment-methods')
   paymentMethods() {
     return this.app.paymentMethods();

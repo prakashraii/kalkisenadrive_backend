@@ -42,6 +42,21 @@ export class VideosService {
     return video;
   }
 
+  listPublished() {
+    return this.prisma.video.findMany({
+      where: { deletedAt: null, published: true },
+      orderBy: [{ isFeatured: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async getPublished(id: string) {
+    const video = await this.prisma.video.findFirst({
+      where: { id, deletedAt: null, published: true },
+    });
+    if (!video) throw new NotFoundException('Video not found');
+    return video;
+  }
+
   create(dto: UpsertVideoDto) {
     return this.prisma.$transaction(async (tx) => {
       if (dto.isFeatured) {

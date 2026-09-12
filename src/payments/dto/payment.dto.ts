@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { PaymentMethod, PaymentPurpose, PaymentStatus } from '@prisma/client';
+import { ACCOUNT_NUMBER_MESSAGE, ACCOUNT_NUMBER_REGEX } from '../../common/validation';
 
 export class PaymentQueryDto {
   @IsOptional()
@@ -50,16 +51,19 @@ export class PaymentQueryDto {
 
 export class UpsertBankAccountDto {
   @IsString()
+  @IsNotEmpty({ message: 'Bank name is required' })
   bankName: string;
 
   @IsString()
+  @IsNotEmpty({ message: 'Account name is required' })
   accountName: string;
 
   @IsString()
-  @Matches(/^[0-9]{10,16}$/, { message: 'Account number must be 10-16 digits' })
+  @Matches(ACCOUNT_NUMBER_REGEX, { message: ACCOUNT_NUMBER_MESSAGE })
   accountNumberMasked: string;
 
   @IsString()
+  @IsNotEmpty({ message: 'Branch is required' })
   branch: string;
 
   @IsOptional()

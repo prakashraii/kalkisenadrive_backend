@@ -56,19 +56,27 @@ export class PaymentsService {
       where.method = query.method;
     }
     if (query.userId) where.userId = query.userId;
-    if (query.country) where.user = { countryCode: query.country };
     const createdAt = dateRange(query.from, query.to);
     if (createdAt) where.createdAt = createdAt;
-    if (query.search) {
-      where.OR = [
-        { publicId: { contains: query.search, mode: 'insensitive' } },
-        { user: { publicId: { contains: query.search, mode: 'insensitive' } } },
-        { user: { name: { contains: query.search, mode: 'insensitive' } } },
-        { user: { phone: { contains: query.search } } },
-        { user: { email: { contains: query.search, mode: 'insensitive' } } },
-        { user: { memberCode: { contains: query.search, mode: 'insensitive' } } },
-      ];
+    const and: Prisma.PaymentWhereInput[] = [];
+    if (query.country) {
+      and.push({ user: { is: { countryCode: query.country } } });
     }
+    const search = query.search?.trim();
+    if (search) {
+      and.push({
+        OR: [
+          { publicId: { contains: search, mode: 'insensitive' } },
+          { providerRef: { contains: search, mode: 'insensitive' } },
+          { user: { is: { publicId: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { name: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { phone: { contains: search } } } },
+          { user: { is: { email: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { memberCode: { contains: search, mode: 'insensitive' } } } },
+        ],
+      });
+    }
+    if (and.length) where.AND = and;
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.payment.count({ where }),
       this.prisma.payment.findMany({
@@ -467,6 +475,7 @@ export class PaymentsService {
   }
 
   async createBank(dto: UpsertBankAccountDto) {
+    if (!dto.branch?.trim()) throw new BadRequestException('Branch is required');
     if (dto.isDefault) {
       await this.prisma.bankAccount.updateMany({ data: { isDefault: false } });
     }
@@ -474,6 +483,7 @@ export class PaymentsService {
   }
 
   async updateBank(id: string, dto: UpsertBankAccountDto) {
+    if (!dto.branch?.trim()) throw new BadRequestException('Branch is required');
     const existing = await this.prisma.bankAccount.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Bank account not found');
     if (dto.isDefault) {

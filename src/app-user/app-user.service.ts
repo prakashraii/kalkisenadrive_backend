@@ -241,13 +241,6 @@ export class AppUserService {
     return this.drivers.uploadDocument(registration.id, kind, file);
   }
 
-  videos() {
-    return this.prisma.video.findMany({
-      where: { deletedAt: null, published: true },
-      orderBy: [{ isFeatured: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }],
-    });
-  }
-
   paymentMethods() {
     return this.payments.getAppPaymentMethods();
   }
