@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { newMembershipQrToken } from './qr';
 
 export const BOOK_BONUS_CODE = 'BOOK_BONUS_2Y';
 export const BOOK_BONUS_MONTHS = 24;
@@ -15,7 +16,10 @@ export async function grantBookBonusMembership(tx: Prisma.TransactionClient, use
     expiresAt.setMonth(expiresAt.getMonth() + BOOK_BONUS_MONTHS);
     return tx.membership.update({
       where: { id: active.id },
-      data: { expiresAt },
+      data: {
+        expiresAt,
+        ...(active.qrToken ? {} : { qrToken: newMembershipQrToken() }),
+      },
     });
   }
 
@@ -43,6 +47,7 @@ export async function grantBookBonusMembership(tx: Prisma.TransactionClient, use
       startedAt,
       expiresAt,
       status: 'ACTIVE',
+      qrToken: newMembershipQrToken(),
     },
   });
 }

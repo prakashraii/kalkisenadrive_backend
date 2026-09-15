@@ -74,6 +74,12 @@ enum MembershipStatus {
   CANCELLED
 }
 
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
 enum ClinicStatus {
   ACTIVE
   INACTIVE
@@ -174,6 +180,10 @@ model AppUser {
   publicId            String                @unique
   memberCode          String                @unique
   name                String
+  firstName           String?
+  lastName            String?
+  dateOfBirth         DateTime?             @db.Date
+  gender              Gender?
   email               String?               @unique
   phone               String?               @unique
   firebaseUid         String?               @unique
@@ -187,6 +197,7 @@ model AppUser {
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   memberships         Membership[]
+  membershipScans     MembershipScan[]
   donations           Donation[]
   bookOrders          BookOrder[]
   clinicMemberships   ClinicMember[]
@@ -372,14 +383,29 @@ model Membership {
   plan      MembershipPlan   @relation(fields: [planId], references: [id])
   paymentId String?          @unique
   payment   Payment?         @relation(fields: [paymentId], references: [id])
+  qrToken   String?          @unique
   startedAt DateTime
   expiresAt DateTime
   status    MembershipStatus @default(ACTIVE)
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
+  scans     MembershipScan[]
 
   @@index([status])
   @@index([userId])
+  @@index([createdAt])
+}
+
+model MembershipScan {
+  id           String     @id @default(cuid())
+  membershipId String
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  scannedById  String
+  scannedBy    AppUser    @relation(fields: [scannedById], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@index([membershipId])
+  @@index([scannedById])
   @@index([createdAt])
 }
 

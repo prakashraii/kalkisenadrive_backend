@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { AccountStatus, Prisma } from '@prisma/client';
 import { PaginationQueryDto, paginateMeta, skipTake } from '../common/dto/pagination.dto';
 import { dateRange, padId } from '../common/ids';
+import { nameFields } from '../common/name';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertUserDto } from './dto/upsert-user.dto';
 
@@ -77,6 +78,7 @@ export class UsersService {
       return await this.prisma.appUser.create({
         data: {
           ...dto,
+          ...nameFields(dto.name),
           email: dto.email?.toLowerCase(),
           publicId: String(10001 + count),
           memberCode: padId('K', 1000 + count),
@@ -93,7 +95,11 @@ export class UsersService {
     try {
       return await this.prisma.appUser.update({
         where: { id },
-        data: { ...dto, email: dto.email?.toLowerCase() },
+        data: {
+          ...dto,
+          ...nameFields(dto.name),
+          email: dto.email?.toLowerCase(),
+        },
       });
     } catch (err) {
       this.rethrowUnique(err);

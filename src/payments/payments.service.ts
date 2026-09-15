@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { PaymentMethod, PaymentPurpose, PaymentStatus, Prisma } from '@prisma/client';
 import { paginateMeta } from '../common/dto/pagination.dto';
 import { dateRange, padId } from '../common/ids';
+import { activateMembership, ensureMembershipQrToken } from '../memberships/activate';
 import { grantBookOrderBonus } from '../memberships/book-bonus';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentQueryDto, UpsertBankAccountDto, UpsertWalletAccountDto } from './dto/payment.dto';
@@ -373,13 +374,7 @@ export class PaymentsService {
         throw new BadRequestException('Only pending payments can be approved');
       }
       if (payment.purpose === 'MEMBERSHIP' && payment.membership) {
-        const now = new Date();
-        const expiresAt = new Date(now);
-        expiresAt.setMonth(expiresAt.getMonth() + payment.membership.plan.durationMonths);
-        await tx.membership.update({
-          where: { id: payment.membership.id },
-          data: { status: 'ACTIVE', startedAt: now, expiresAt },
-        });
+        await activateMembership(tx, payment.membership);
       }
       if (payment.purpose === 'BOOK_ORDER' && payment.bookOrder) {
         await this.fulfillBookOrder(tx, payment.bookOrder);
@@ -409,13 +404,9 @@ export class PaymentsService {
         include: { plan: true },
       });
       if (membership && membership.status !== 'ACTIVE') {
-        const now = new Date();
-        const expiresAt = new Date(now);
-        expiresAt.setMonth(expiresAt.getMonth() + membership.plan.durationMonths);
-        await tx.membership.update({
-          where: { id: membership.id },
-          data: { status: 'ACTIVE', startedAt: now, expiresAt },
-        });
+        await activateMembership(tx, membership);
+      } else if (membership) {
+        await ensureMembershipQrToken(tx, membership);
       }
     }
     if (payment.purpose === 'WALLET_TOPUP') {

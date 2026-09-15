@@ -23,6 +23,8 @@ import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { padId } from '../common/ids';
 import { hashToken } from '../common/crypto';
+import { joinName, nameFields } from '../common/name';
+import { UpdateAppProfileDto } from './dto/update-app-profile.dto';
 
 const OTP_TTL_SECONDS = 600;
 const RESET_TOKEN_TTL_MINUTES = 15;
@@ -58,7 +60,7 @@ export class AppAuthService {
         data: {
           publicId: String(10001 + count),
           memberCode: padId('K', 1000 + count),
-          name: dto.name.trim(),
+          ...nameFields(dto.name),
           email,
           passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
           wallet: { create: { balanceCents: 0 } },
@@ -137,7 +139,7 @@ export class AppAuthService {
           data: {
             publicId: String(10001 + count),
             memberCode: padId('K', 1000 + count),
-            name,
+            ...nameFields(name),
             email,
             firebaseUid,
             avatarUrl,
@@ -336,7 +338,7 @@ export class AppAuthService {
           data: {
             publicId: String(10001 + count),
             memberCode: padId('K', 1000 + count),
-            name: dto.name?.trim() || `User ${dto.phone.slice(-4)}`,
+            ...nameFields(dto.name?.trim() || `User ${dto.phone.slice(-4)}`),
             phone: dto.phone,
             wallet: { create: { balanceCents: 0 } },
           },
@@ -386,8 +388,20 @@ export class AppAuthService {
     return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }
 
-  async updateProfile(userId: string, data: { name?: string; email?: string; city?: string; countryCode?: string }) {
-    if (!data.name && !data.email && !data.city && !data.countryCode) {
+  async updateProfile(userId: string, data: UpdateAppProfileDto) {
+    const hasName = data.name != null;
+    const hasFirst = data.firstName != null;
+    const hasLast = data.lastName != null;
+    if (
+      !hasName &&
+      !hasFirst &&
+      !hasLast &&
+      data.dateOfBirth == null &&
+      data.gender == null &&
+      !data.email &&
+      !data.city &&
+      !data.countryCode
+    ) {
       throw new BadRequestException('Nothing to update');
     }
     const current = await this.prisma.appUser.findUnique({ where: { id: userId } });
@@ -399,12 +413,31 @@ export class AppAuthService {
       if (taken) throw new ConflictException('Email is already in use');
     }
 
+    let firstName = current.firstName;
+    let lastName = current.lastName;
+    let name = current.name;
+    if (hasName) {
+      const parts = nameFields(data.name!);
+      name = parts.name;
+      firstName = parts.firstName;
+      lastName = parts.lastName;
+    }
+    if (hasFirst || hasLast) {
+      if (hasFirst) firstName = data.firstName!.trim() || null;
+      if (hasLast) lastName = data.lastName!.trim() || null;
+      name = joinName(firstName, lastName, name);
+    }
+
     const user = await this.prisma.appUser.update({
       where: { id: userId },
       data: {
-        name: data.name,
+        name,
+        firstName,
+        lastName,
         city: data.city,
         countryCode: data.countryCode,
+        ...(data.dateOfBirth != null ? { dateOfBirth: new Date(data.dateOfBirth) } : {}),
+        ...(data.gender != null ? { gender: data.gender } : {}),
         ...(email && email !== current.email
           ? { email, emailVerifiedAt: null }
           : email
@@ -476,6 +509,10 @@ export class AppAuthService {
     publicId: string;
     memberCode: string;
     name: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    dateOfBirth?: Date | null;
+    gender?: string | null;
     email: string | null;
     phone: string | null;
     city: string | null;
@@ -490,6 +527,10 @@ export class AppAuthService {
       publicId: user.publicId,
       memberCode: user.memberCode,
       name: user.name,
+      firstName: user.firstName ?? null,
+      lastName: user.lastName ?? null,
+      dateOfBirth: user.dateOfBirth ? user.dateOfBirth.toISOString().slice(0, 10) : null,
+      gender: user.gender ?? null,
       email: user.email,
       phone: user.phone,
       city: user.city,

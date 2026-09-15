@@ -5,6 +5,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { BooksService } from '../books/books.service';
 import { DriversService } from '../drivers/drivers.service';
 import { padId } from '../common/ids';
+import { newMembershipQrToken } from '../memberships/qr';
 import {
   AppBookOrderDto,
   AppDonateDto,
@@ -94,6 +95,7 @@ export class AppUserService {
         method: dto.method,
         purpose: 'MEMBERSHIP',
       });
+      const active = payment.status === 'APPROVED';
       return tx.membership.create({
         data: {
           userId,
@@ -101,7 +103,8 @@ export class AppUserService {
           paymentId: payment.id,
           startedAt,
           expiresAt,
-          status: payment.status === 'APPROVED' ? 'ACTIVE' : 'PENDING',
+          status: active ? 'ACTIVE' : 'PENDING',
+          qrToken: active ? newMembershipQrToken() : undefined,
         },
         include: { plan: true, payment: true },
       });

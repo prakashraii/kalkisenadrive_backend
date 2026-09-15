@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { DriverDocumentKind } from '@prisma/client';
@@ -8,6 +8,8 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { CreateSosDto } from '../sos/dto/sos.dto';
 import { SosService } from '../sos/sos.service';
+import { ScanMembershipDto } from '../memberships/dto/membership.dto';
+import { MembershipsService } from '../memberships/memberships.service';
 import { AppUserService } from './app-user.service';
 import {
   AppBookOrderDto,
@@ -27,6 +29,7 @@ export class AppUserController {
   constructor(
     private readonly app: AppUserService,
     private readonly sos: SosService,
+    private readonly memberships: MembershipsService,
   ) {}
 
   @Get('home')
@@ -48,6 +51,20 @@ export class AppUserController {
   @Get('memberships')
   mine(@CurrentUser() user: { sub: string }) {
     return this.app.myMemberships(user.sub);
+  }
+
+  @Get('memberships/id-card')
+  @ApiOperation({ summary: 'Get my membership ID card, QR payload, and scan history' })
+  idCard(@CurrentUser() user: { sub: string }) {
+    return this.memberships.getIdCard(user.sub);
+  }
+
+  @Post('memberships/scan')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Scan a membership QR and return the member ID card' })
+  @ApiBody({ type: ScanMembershipDto })
+  scan(@CurrentUser() user: { sub: string }, @Body() dto: ScanMembershipDto) {
+    return this.memberships.scan(user.sub, dto.qrPayload);
   }
 
   @Post('memberships')

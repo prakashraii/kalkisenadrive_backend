@@ -5,6 +5,8 @@ import { dateRange } from '../common/ids';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMembershipDto, UpsertPlanDto } from './dto/membership.dto';
+import { HISTORY_LIMIT, toIdCard, toScanHistory } from './id-card';
+import { newMembershipQrToken, parseMembershipQrPayload } from './qr';
 
 @Injectable()
 export class MembershipsService {
@@ -105,6 +107,7 @@ export class MembershipsService {
         method: dto.method,
         purpose: 'MEMBERSHIP',
       });
+      const active = payment.status === 'APPROVED';
       const membership = await tx.membership.create({
         data: {
           userId: dto.userId,
@@ -112,12 +115,62 @@ export class MembershipsService {
           paymentId: payment.id,
           startedAt,
           expiresAt,
-          status: payment.status === 'APPROVED' ? 'ACTIVE' : 'PENDING',
+          status: active ? 'ACTIVE' : 'PENDING',
+          qrToken: active ? newMembershipQrToken() : undefined,
         },
         include: { user: true, plan: true, payment: true },
       });
       return membership;
     });
+  }
+
+  async getIdCard(userId: string) {
+    const membership = await this.findCardMembership(userId);
+    if (!membership) throw new NotFoundException('Membership not found');
+    const history = await this.listScanHistory(membership.userId);
+    return toIdCard(membership, history);
+  }
+
+  async scan(scannerId: string, qrPayload: string) {
+    const token = parseMembershipQrPayload(qrPayload);
+    if (!token) throw new NotFoundException('Membership not found');
+    const membership = await this.prisma.membership.findUnique({
+      where: { qrToken: token },
+      include: { user: true },
+    });
+    if (!membership) throw new NotFoundException('Membership not found');
+    if (scannerId !== membership.userId) {
+      await this.prisma.membershipScan.create({
+        data: { membershipId: membership.id, scannedById: scannerId },
+      });
+    }
+    const history = await this.listScanHistory(membership.userId);
+    return toIdCard(membership, history);
+  }
+
+  private async findCardMembership(userId: string) {
+    const now = new Date();
+    const rows = await this.prisma.membership.findMany({
+      where: { userId },
+      include: { user: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!rows.length) return null;
+    return (
+      rows.find((m) => m.status === 'ACTIVE' && m.expiresAt > now) ??
+      rows.find((m) => m.status === 'ACTIVE') ??
+      rows[0]
+    );
+  }
+
+  private async listScanHistory(memberUserId: string) {
+    const rows = await this.prisma.membershipScan.findMany({
+      where: { membership: { userId: memberUserId } },
+      include: { membership: { include: { user: { select: { memberCode: true } } } } },
+      orderBy: { createdAt: 'desc' },
+      take: HISTORY_LIMIT,
+    });
+    return toScanHistory(rows);
   }
 
   private toRow(
