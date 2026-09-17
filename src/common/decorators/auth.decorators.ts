@@ -11,3 +11,7 @@ export function AdminAuth() {
 export function UserAuth() {
   return applyDecorators(ApiBearerAuth(), Roles('USER'), UseGuards(JwtAuthGuard, RolesGuard));
 }
+
+export function DoctorAuth() {
+  return applyDecorators(ApiBearerAuth(), Roles('DOCTOR'), UseGuards(JwtAuthGuard, RolesGuard));
+}

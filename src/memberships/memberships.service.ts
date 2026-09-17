@@ -131,7 +131,7 @@ export class MembershipsService {
     return toIdCard(membership, history);
   }
 
-  async scan(scannerId: string, qrPayload: string) {
+  async scan(doctorId: string, qrPayload: string) {
     const token = parseMembershipQrPayload(qrPayload);
     if (!token) throw new NotFoundException('Membership not found');
     const membership = await this.prisma.membership.findUnique({
@@ -139,11 +139,9 @@ export class MembershipsService {
       include: { user: true },
     });
     if (!membership) throw new NotFoundException('Membership not found');
-    if (scannerId !== membership.userId) {
-      await this.prisma.membershipScan.create({
-        data: { membershipId: membership.id, scannedById: scannerId },
-      });
-    }
+    await this.prisma.membershipScan.create({
+      data: { membershipId: membership.id, scannedByDoctorId: doctorId },
+    });
     const history = await this.listScanHistory(membership.userId);
     return toIdCard(membership, history);
   }

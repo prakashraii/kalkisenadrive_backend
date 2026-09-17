@@ -21,6 +21,7 @@ enum AccountStatus {
 enum SubjectType {
   ADMIN
   USER
+  DOCTOR
 }
 
 enum OtpPurpose {
@@ -197,7 +198,6 @@ model AppUser {
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   memberships         Membership[]
-  membershipScans     MembershipScan[]
   donations           Donation[]
   bookOrders          BookOrder[]
   clinicMemberships   ClinicMember[]
@@ -397,16 +397,36 @@ model Membership {
 }
 
 model MembershipScan {
-  id           String     @id @default(cuid())
-  membershipId String
-  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
-  scannedById  String
-  scannedBy    AppUser    @relation(fields: [scannedById], references: [id])
-  createdAt    DateTime   @default(now())
+  id                 String     @id @default(cuid())
+  membershipId       String
+  membership         Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  scannedByDoctorId  String
+  scannedByDoctor    Doctor     @relation(fields: [scannedByDoctorId], references: [id])
+  createdAt          DateTime   @default(now())
 
   @@index([membershipId])
-  @@index([scannedById])
+  @@index([scannedByDoctorId])
   @@index([createdAt])
+}
+
+model Doctor {
+  id           String           @id @default(cuid())
+  publicId     String           @unique
+  name         String
+  email        String           @unique
+  passwordHash String
+  phone        String?
+  avatarUrl    String?
+  clinicId     String
+  clinic       Clinic           @relation(fields: [clinicId], references: [id])
+  status       AccountStatus    @default(ACTIVE)
+  lastLoginAt  DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  scans        MembershipScan[]
+
+  @@index([clinicId])
+  @@index([status])
 }
 
 model Clinic {
@@ -424,6 +444,7 @@ model Clinic {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
   members     ClinicMember[]
+  doctors     Doctor[]
 
   @@index([status])
 }

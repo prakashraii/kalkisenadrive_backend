@@ -110,7 +110,7 @@ export class AuthService {
   }
 
   async issueTokens(
-    typ: 'ADMIN' | 'USER',
+    typ: 'ADMIN' | 'USER' | 'DOCTOR',
     subjectId: string,
     emailOrPhone?: string | null,
     res?: Response,
@@ -119,7 +119,7 @@ export class AuthService {
       {
         sub: subjectId,
         typ,
-        email: typ === 'ADMIN' ? emailOrPhone : undefined,
+        email: typ === 'USER' ? undefined : emailOrPhone,
         phone: typ === 'USER' ? emailOrPhone ?? undefined : undefined,
       },
       {

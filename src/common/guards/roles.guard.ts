@@ -8,7 +8,7 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext) {
-    const roles = this.reflector.getAllAndOverride<Array<'ADMIN' | 'USER'>>(ROLES_KEY, [
+    const roles = this.reflector.getAllAndOverride<Array<'ADMIN' | 'USER' | 'DOCTOR'>>(ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);

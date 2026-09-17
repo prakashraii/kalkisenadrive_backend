@@ -45,6 +45,8 @@ function atYearMonth(year: number, month: number, day = 12) {
 }
 
 async function main() {
+  await prisma.membershipScan.deleteMany();
+  await prisma.doctor.deleteMany();
   await prisma.walletTransaction.deleteMany();
   await prisma.bookOrderItem.deleteMany();
   await prisma.bookOrder.deleteMany();
@@ -144,6 +146,18 @@ async function main() {
       data: { userId: users[i].id, clinicId: clinics[i % clinics.length].id },
     });
   }
+
+  const doctorPasswordHash = await bcrypt.hash('KalkiDoctor@123', 10);
+  await prisma.doctor.create({
+    data: {
+      publicId: pad('DOC', 1, 3),
+      name: 'Dr. Subhodip Bagchi',
+      email: 'doctor@kalki.local',
+      passwordHash: doctorPasswordHash,
+      phone: '9800000001',
+      clinicId: clinics[0].id,
+    },
+  });
 
   let payN = 99;
   const years = [2024, 2025, 2026];

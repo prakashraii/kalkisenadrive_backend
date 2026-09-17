@@ -12,6 +12,7 @@ import { UsersModule } from './users/users.module';
 import { DonationsModule } from './donations/donations.module';
 import { MembershipsModule } from './memberships/memberships.module';
 import { ClinicsModule } from './clinics/clinics.module';
+import { DoctorsModule } from './doctors/doctors.module';
 import { DriversModule } from './drivers/drivers.module';
 import { BooksModule } from './books/books.module';
 import { VideosModule } from './videos/videos.module';
@@ -37,6 +38,7 @@ import { UploadsModule } from './uploads/uploads.module';
     DonationsModule,
     MembershipsModule,
     ClinicsModule,
+    DoctorsModule,
     DriversModule,
     BooksModule,
     VideosModule,

@@ -48,6 +48,11 @@ export class PaginationQueryDto {
   @IsOptional()
   @IsString()
   segment?: string;
+
+  @ApiPropertyOptional({ example: 'cmt9x6b5p0000ijh2xq38b0b1' })
+  @IsOptional()
+  @IsString()
+  clinicId?: string;
 }
 
 export function paginateMeta(total: number, page: number, limit: number) {

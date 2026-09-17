@@ -2,10 +2,11 @@ import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 export type AuthUser = {
   sub: string;
-  typ: 'ADMIN' | 'USER';
+  typ: 'ADMIN' | 'USER' | 'DOCTOR';
   email?: string;
   phone?: string;
   name?: string;
+  clinicId?: string;
 };
 
 export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionContext) => {
